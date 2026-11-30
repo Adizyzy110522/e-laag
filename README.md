@@ -25,7 +25,6 @@ everything.
 ```powershell
 git clone https://github.com/Adizyzy110522/e-laag.git C:\dev\cazmire-tourguide
 cd C:\dev\cazmire-tourguide
-git checkout feature/place-map-modal   # the latest work, until it's merged into master
 ```
 
 > **Keep the path short (like `C:\dev\...`).** The Android C++ build (react-native-screens etc.)
