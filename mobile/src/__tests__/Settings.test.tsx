@@ -11,8 +11,19 @@ jest.mock("../theme/themeStorage", () => ({
   saveThemeMode: jest.fn(),
 }));
 
+// Navigation spies; each test can say whether there's a screen to go back to.
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: () => mockCanGoBack }),
+}));
+
 beforeEach(async () => {
   (saveThemeMode as jest.Mock).mockClear();
+  mockBack.mockClear();
+  mockReplace.mockClear();
+  mockCanGoBack = true;
   await render(
     <ThemeProvider>
       <Settings />
@@ -39,4 +50,21 @@ it("tapping Dark turns the screen background dark", async () => {
 
 it("still shows the offline download button", () => {
   expect(screen.getByText("DOWNLOAD FOR OFFLINE")).toBeTruthy();
+});
+
+it("the back button goes back", async () => {
+  await act(async () => fireEvent.press(screen.getByLabelText("Go back")));
+  expect(mockBack).toHaveBeenCalledTimes(1);
+  expect(mockReplace).not.toHaveBeenCalled();
+});
+
+it("with nothing to go back to, the back button goes Home", async () => {
+  mockCanGoBack = false;
+  await act(async () => fireEvent.press(screen.getByLabelText("Go back")));
+  expect(mockReplace).toHaveBeenCalledWith("/");
+  expect(mockBack).not.toHaveBeenCalled();
+});
+
+it("still shows the Settings title", () => {
+  expect(screen.getByText("Settings")).toBeTruthy();
 });
