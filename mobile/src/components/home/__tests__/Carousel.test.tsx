@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { AccessibilityInfo, Animated } from "react-native";
+import { AccessibilityInfo, Animated, PanResponder, type PanResponderGestureState } from "react-native";
 import { fakeTiming, useFakeTiming } from "../../../../test/fakeTiming";
 import { places } from "../../../data/mock";
-import { CAROUSEL, Carousel, cardXs, carouselItems, hiddenForEntry, hiddenForExit, revealAfterMs, type CarouselItem } from "../Carousel";
+import { CAROUSEL, Carousel, DRAG, cardXs, carouselItems, dragClaims, hiddenForEntry, hiddenForExit, revealAfterMs, type CarouselItem } from "../Carousel";
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -247,4 +247,184 @@ test("no blink on re-entry: the row stays blank until it's repositioned and the 
   expect(rootOpacity()).toBe(0);
   await advance(50); // next frame: shown again, entry running
   expect(rootOpacity()).toBe(1);
+});
+
+// ---- drag and fling ----
+/** Stand-in for Animated.decay: settles 500 ms after start, moved by velocity × 300; stopping leaves it where it is. */
+const decays: { cfg: Animated.DecayAnimationConfig; stop: jest.Mock }[] = [];
+function useFakeDecay() {
+  decays.length = 0;
+  jest.spyOn(Animated, "decay").mockImplementation((value, cfg) => {
+    const v = value as Animated.Value;
+    let id: ReturnType<typeof setTimeout> | undefined;
+    let done: Parameters<Animated.CompositeAnimation["start"]>[0];
+    const stop = jest.fn(() => {
+      if (id === undefined) return;
+      clearTimeout(id);
+      id = undefined;
+      done?.({ finished: false });
+    });
+    decays.push({ cfg, stop });
+    return {
+      start(cb) {
+        done = cb;
+        id = setTimeout(() => {
+          id = undefined;
+          v.setValue((v as unknown as { __getValue(): number }).__getValue() + (cfg.velocity as number) * 300);
+          done?.({ finished: true });
+        }, 500);
+      },
+      stop,
+      reset: stop,
+      _isUsingNativeDriver: () => false,
+    } as Animated.CompositeAnimation;
+  });
+}
+type PanCfg = Parameters<typeof PanResponder.create>[0];
+const gesture = (g: Partial<PanResponderGestureState>) => ({ dx: 0, dy: 0, vx: 0, vy: 0, ...g }) as PanResponderGestureState;
+async function draggable(visible = true) {
+  useFakeDecay();
+  const create = jest.spyOn(PanResponder, "create");
+  const r = await render(<Carousel items={items} visible={visible} onPick={() => {}} />);
+  await advance(2000);
+  return { ...r, pan: (): PanCfg => create.mock.calls.at(-1)![0] };
+}
+const grant = (pan: () => PanCfg) => act(async () => pan().onPanResponderGrant!({} as never, gesture({})));
+const move = (pan: () => PanCfg, dx: number) => act(async () => pan().onPanResponderMove!({} as never, gesture({ dx })));
+const release = (pan: () => PanCfg, dx: number, vx: number) =>
+  act(async () => pan().onPanResponderRelease!({} as never, gesture({ dx, vx })));
+
+test("dragClaims: past 8 px and mostly sideways", () => {
+  expect(DRAG).toEqual({ claimPx: 8, deceleration: 0.997 });
+  expect(dragClaims(10, 2)).toBe(true);
+  expect(dragClaims(5, 0)).toBe(false);
+  expect(dragClaims(10, 20)).toBe(false);
+  expect(dragClaims(-12, 3)).toBe(true);
+});
+
+test("cardXs wraps long drags to the left", () => {
+  const S = 3 * step;
+  expect(cardXs(3, S, -10, 0)[0]).toBe(S - 10 - S);
+});
+
+test("drag moves the strip 1:1 with the finger", async () => {
+  const { pan } = await draggable();
+  const before = stripTranslate();
+  await grant(pan);
+  await move(pan, 50);
+  expect(stripTranslate()).toBeCloseTo(before + 50);
+});
+
+test("touching pauses the drift", async () => {
+  const stops: jest.Mock[] = [];
+  const realLoop = Animated.loop;
+  jest.spyOn(Animated, "loop").mockImplementation((a, cfg) => {
+    const l = realLoop(a, cfg);
+    const stop = jest.fn(l.stop.bind(l));
+    stops.push(stop);
+    return { ...l, start: l.start.bind(l), stop };
+  });
+  const { pan } = await draggable();
+  await grant(pan);
+  expect(stops[0]).toHaveBeenCalled();
+});
+
+test("release with speed glides with that speed, then the drift resumes", async () => {
+  const { pan } = await draggable();
+  const loop = jest.spyOn(Animated, "loop");
+  await grant(pan);
+  await move(pan, 40);
+  await release(pan, 40, 1.2);
+  expect(decays.at(-1)!.cfg).toMatchObject({ velocity: 1.2, deceleration: 0.997, useNativeDriver: true });
+  await advance(400);
+  expect(loop).not.toHaveBeenCalled();
+  await advance(200);
+  expect(loop).toHaveBeenCalledTimes(1);
+});
+
+test("slow release resumes the drift at once", async () => {
+  const { pan } = await draggable();
+  const loop = jest.spyOn(Animated, "loop");
+  await grant(pan);
+  await release(pan, 40, 0);
+  await advance(0);
+  expect(decays).toHaveLength(0);
+  expect(loop).toHaveBeenCalledTimes(1);
+});
+
+test("after a fling the drift runs a full lap from 0 (no crawl)", async () => {
+  const { pan } = await draggable();
+  const starts: { from: number; duration?: number }[] = [];
+  jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
+    const a = fakeTiming(v, cfg);
+    if (!(cfg.easing && cfg.easing(0.5) === 0.5)) return a;
+    return {
+      ...a,
+      start: (cb) => (starts.push({ from: (v as unknown as { __getValue(): number }).__getValue(), duration: cfg.duration }), a.start(cb)),
+    } as Animated.CompositeAnimation;
+  });
+  await grant(pan);
+  await release(pan, 40, 1);
+  await advance(600);
+  expect(starts.at(-1)).toEqual({ from: 0, duration: ((items.length * step) / CAROUSEL.speed) * 1000 });
+});
+
+test("grabbing mid-glide stops it where it is", async () => {
+  const { pan } = await draggable();
+  await grant(pan);
+  await release(pan, 40, 1);
+  await advance(200);
+  const before = stripTranslate();
+  await act(async () => screen.getByTestId("home-carousel").props.onTouchStart?.({}));
+  await grant(pan);
+  expect(decays.at(-1)!.stop).toHaveBeenCalled();
+  expect(stripTranslate()).toBeCloseTo(before);
+});
+
+test("can't be dragged while hidden or leaving", async () => {
+  const { pan, rerender } = await draggable(false);
+  expect(pan().onMoveShouldSetPanResponder!({} as never, gesture({ dx: 30 }))).toBe(false);
+  await rerender(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(2000);
+  expect(pan().onMoveShouldSetPanResponder!({} as never, gesture({ dx: 30 }))).toBe(true);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  expect(pan().onMoveShouldSetPanResponder!({} as never, gesture({ dx: 30 }))).toBe(false);
+});
+
+test("an exit mid-glide stops the glide and hides by the current position", async () => {
+  const { pan, rerender } = await draggable();
+  await advance(60_000); // everything revealed
+  await grant(pan);
+  await move(pan, 2 * step);
+  await release(pan, 2 * step, 1);
+  await advance(200);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await advance(0);
+  expect(decays.at(-1)!.stop).toHaveBeenCalled();
+  const cards = screen.getAllByTestId("carousel-card");
+  // positions as the component sees them: the strip translate minus the exit slide (which jumps to its end in tests)
+  const S = items.length * step;
+  const base = stripTranslate() - (W + cardW); // = (drift + pos) mod S − S
+  const expected = hiddenForExit(cardXs(cards.length, S, base + S, 0), cardW);
+  const hiddenIdx = cards.flatMap((c, i) =>
+    require("react-native").StyleSheet.flatten(c.props.style)?.opacity === 0 ? [i] : [],
+  );
+  expect(new Set(hiddenIdx)).toEqual(expected);
+});
+
+test("dragging during the entry is allowed and the entry still finishes", async () => {
+  useFakeDecay();
+  const create = jest.spyOn(PanResponder, "create");
+  const { rerender } = await render(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await rerender(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(300);
+  const pan = (): PanCfg => create.mock.calls.at(-1)![0];
+  expect(pan().onMoveShouldSetPanResponder!({} as never, gesture({ dx: 30 }))).toBe(true);
+  await grant(pan);
+  await move(pan, 30);
+  await release(pan, 30, 0);
+  await advance(2000);
+  // entry done: the slide is back at 0, so the strip sits at its drift/drag position
+  expect(stripTranslate()).toBeGreaterThan(-items.length * step - 1);
+  expect(stripTranslate()).toBeLessThan(W);
 });

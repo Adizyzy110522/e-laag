@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, Pressable, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Animated, Easing, PanResponder, type PanResponderGestureState, Pressable, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { radius, useTheme } from "../../theme/brand";
 import type { Place } from "../../data/mock";
@@ -59,6 +59,14 @@ export function revealAfterMs(hidden: Set<number>, xs: number[], width: number, 
   return ms;
 }
 
+/** Drag and fling tunables. */
+export const DRAG = { claimPx: 8, deceleration: 0.997 } as const;
+
+/** A move becomes a carousel drag past the claim distance, and only when mostly sideways. */
+export function dragClaims(dx: number, dy: number): boolean {
+  return Math.abs(dx) > DRAG.claimPx && Math.abs(dx) > Math.abs(dy);
+}
+
 /**
  * Endless, rightward-drifting strip of place photos; tap one to open its place.
  * `visible` false → true plays the entry (in from the left, fast, braking with
@@ -68,6 +76,12 @@ export function revealAfterMs(hidden: Set<number>, xs: number[], width: number, 
  * would show partly at the start of a slide are hidden until they're safely
  * off-screen. All motion is native-driven; card positions are worked out from
  * a clock (the native drift value isn't readable from JS).
+ *
+ * It can be dragged sideways and flung: a second position `pos` is added to the
+ * drift. Touching pauses the drift (its exact progress is folded into `pos`, so
+ * nothing moves, and the drift restarts from 0 — never a crawl); a fling glides
+ * natively, and when it settles the drift resumes. A touch that only stops a
+ * glide doesn't open a place.
  */
 export function Carousel({
   items,
@@ -103,10 +117,122 @@ export function Carousel({
   const frame = useRef<number | null>(null); // pending "show again" after a reposition
   const latest = useRef({ onExited });
   latest.current = { onExited };
+  const pos = useRef(new Animated.Value(0)).current; // dragged + glided distance
+  const posKnown = useRef(0); // JS mirror of `pos` (exact whenever it isn't gliding)
+  const dragDx = useRef(0); // the finger's offset during a drag
+  const glide = useRef<Animated.CompositeAnimation | null>(null);
+  const dragging = useRef(false);
+  const drifting = useRef(false); // the drift loop is running (the clock applies)
+  const leaving = useRef(false); // from an exit's start until the next entry
+  const reducedRef = useRef(false);
+  const stoppedGlide = useRef(false); // this touch only stopped a glide: no tap
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const posNow = () => posKnown.current + dragDx.current;
 
   // before the first entry the strip waits off to the left; hide whatever isn't fully off
   const [hidden, setHidden] = useState<Set<number>>(() => hiddenForEntry(cardXs(count, S || 1, 0, -width), cardW));
-  const driftNow = useCallback(() => ((Date.now() - driftT0.current) / 1000) * speed, [speed]);
+  // the drift's distance since it last started from 0 (0 while paused)
+  const driftNow = useCallback(
+    () => (drifting.current ? ((Date.now() - driftT0.current) / 1000) * speed : 0),
+    [speed],
+  );
+
+  const startDrift = useCallback(() => {
+    if (loop.current || S <= 0 || reducedRef.current) return;
+    driftT0.current = Date.now();
+    drifting.current = true;
+    loop.current = Animated.loop(
+      Animated.timing(drift, { toValue: S, duration: (S / speed) * 1000, easing: Easing.linear, useNativeDriver: true }),
+    );
+    loop.current.start();
+  }, [S, speed, drift]);
+
+  // pause: fold the drift's exact progress into `pos` (drift + pos is unchanged), drift back to 0
+  const pauseDrift = useCallback(() => {
+    if (!loop.current) return;
+    loop.current.stop();
+    loop.current = null;
+    drifting.current = false;
+    drift.stopAnimation((d) => {
+      posKnown.current += d;
+      pos.setValue(posNow());
+      drift.setValue(0);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drift, pos]);
+
+  // stop a glide where it is, then continue once its exact position is known
+  const stopGlide = useCallback(
+    (then?: () => void) => {
+      const g = glide.current;
+      if (!g) return then?.();
+      glide.current = null;
+      g.stop();
+      pos.stopAnimation((v) => {
+        posKnown.current = v;
+        then?.();
+      });
+    },
+    [pos],
+  );
+
+  const endDrag = useCallback(
+    (g: PanResponderGestureState) => {
+      dragging.current = false;
+      posKnown.current += dragDx.current;
+      dragDx.current = 0;
+      if (leaving.current) return;
+      if (Math.abs(g.vx) > 0.05) {
+        const a = Animated.decay(pos, { velocity: g.vx, deceleration: DRAG.deceleration, useNativeDriver: true });
+        glide.current = a;
+        a.start(({ finished }) => {
+          if (!finished || glide.current !== a) return;
+          glide.current = null;
+          pos.stopAnimation((v) => {
+            posKnown.current = v;
+            if (visibleRef.current && !leaving.current) startDrift();
+          });
+        });
+      } else {
+        startDrift();
+      }
+    },
+    [pos, startDrift],
+  );
+
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => visibleRef.current && !leaving.current && dragClaims(g.dx, g.dy),
+        onPanResponderGrant: () => {
+          dragging.current = true;
+          dragDx.current = 0;
+          stopGlide();
+          pauseDrift();
+        },
+        onPanResponderMove: (_, g) => {
+          if (leaving.current) return;
+          dragDx.current = g.dx;
+          pos.setValue(posNow());
+        },
+        onPanResponderRelease: (_, g) => endDrag(g),
+        onPanResponderTerminate: (_, g) => endDrag(g),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stopGlide, pauseDrift, endDrag, pos],
+  );
+
+  // any touch pauses the drift; one that lands on a glide just stops it (no tap)
+  const onTouchStart = () => {
+    stoppedGlide.current = glide.current !== null;
+    stopGlide();
+    pauseDrift();
+  };
+  const onTouchEnd = () => {
+    if (dragging.current || glide.current || leaving.current || !visibleRef.current) return;
+    startDrift();
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -120,6 +246,7 @@ export function Carousel({
       .catch(() => false)
       .then((reduced) => {
         if (cancelled) return;
+        reducedRef.current = reduced;
         if (reduced) {
           offset.setValue(0);
           setHidden(new Set());
@@ -134,14 +261,9 @@ export function Carousel({
         }
         if (!visible) fade.setValue(1);
         if (visible) {
+          leaving.current = false;
           const begin = () => {
-          if (!loop.current && S > 0) {
-            driftT0.current = Date.now();
-            loop.current = Animated.loop(
-              Animated.timing(drift, { toValue: S, duration: (S / speed) * 1000, easing: Easing.linear, useNativeDriver: true }),
-            );
-            loop.current.start();
-          }
+          if (!dragging.current && !glide.current) startDrift();
           slide.current = Animated.timing(offset, {
             toValue: 0,
             duration: CAROUSEL.entryMs,
@@ -152,7 +274,7 @@ export function Carousel({
             if (!finished || cancelled) return;
             // show the hidden cards once each is safely off-screen
             setHidden((h) => {
-              const wait = revealAfterMs(h, cardXs(count, S, driftNow(), 0), width, speed);
+              const wait = revealAfterMs(h, cardXs(count, S, posNow() + driftNow(), 0), width, speed);
               if (wait === 0) return new Set();
               reveal.current = setTimeout(() => setHidden(new Set()), wait);
               return h;
@@ -169,7 +291,7 @@ export function Carousel({
           fade.setValue(0);
           if (!loop.current && S > 0) drift.setValue(0);
           offset.setValue(-width);
-          setHidden(hiddenForEntry(cardXs(count, S, loop.current ? driftNow() : 0, -width), cardW));
+          setHidden(hiddenForEntry(cardXs(count, S, posNow() + driftNow(), -width), cardW));
           frame.current = requestAnimationFrame(() => {
             frame.current = requestAnimationFrame(() => {
               frame.current = null;
@@ -179,20 +301,26 @@ export function Carousel({
             });
           });
         } else {
-          // the cards waiting off the left edge stay hidden; the visible ones leave whole
-          setHidden((h) => new Set([...h, ...hiddenForExit(cardXs(count, S, driftNow(), 0), cardW)]));
-          slide.current = Animated.timing(offset, {
-            toValue: width + cardW,
-            duration: CAROUSEL.exitMs,
-            easing: Easing.in(Easing.cubic),
-            useNativeDriver: true,
-          });
-          slide.current.start(({ finished }) => {
-            if (!finished || cancelled) return;
-            off.current = true;
-            loop.current?.stop(); // fully gone: stop drifting
-            loop.current = null;
-            latest.current.onExited?.();
+          leaving.current = true;
+          // a glide stops where it is first, so the exit starts from the true position
+          stopGlide(() => {
+            if (cancelled) return;
+            // the cards waiting off the left edge stay hidden; the visible ones leave whole
+            setHidden((h) => new Set([...h, ...hiddenForExit(cardXs(count, S, posNow() + driftNow(), 0), cardW)]));
+            slide.current = Animated.timing(offset, {
+              toValue: width + cardW,
+              duration: CAROUSEL.exitMs,
+              easing: Easing.in(Easing.cubic),
+              useNativeDriver: true,
+            });
+            slide.current.start(({ finished }) => {
+              if (!finished || cancelled) return;
+              off.current = true;
+              loop.current?.stop(); // fully gone: stop drifting
+              loop.current = null;
+              drifting.current = false;
+              latest.current.onExited?.();
+            });
           });
         }
       });
@@ -201,20 +329,22 @@ export function Carousel({
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
     };
-  }, [visible, width, S, count, cardW, speed, drift, offset, fade, driftNow]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, width, S, count, cardW, speed, drift, offset, fade, driftNow, startDrift, stopGlide]);
 
   useEffect(
     () => () => {
       slide.current?.stop();
       loop.current?.stop();
+      glide.current?.stop();
       if (reveal.current) clearTimeout(reveal.current);
     },
     [],
   );
 
   const translateX = useMemo(
-    () => Animated.add(Animated.add(Animated.modulo(drift, Math.max(S, 1)), -S), offset),
-    [drift, offset, S],
+    () => Animated.add(Animated.add(Animated.modulo(Animated.add(drift, pos), Math.max(S, 1)), -S), offset),
+    [drift, pos, offset, S],
   );
 
   if (copies === 0) return null;
@@ -225,6 +355,10 @@ export function Carousel({
       testID="home-carousel"
       pointerEvents={visible ? "auto" : "none"}
       style={{ height: cardH, opacity: opacity ? Animated.multiply(opacity, fade) : fade }}
+      {...pan.panHandlers}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
     >
       <Animated.View testID="carousel-strip" style={{ flexDirection: "row", gap, transform: [{ translateX }] }}>
         {strip.map((it, i) => {
@@ -236,7 +370,7 @@ export function Carousel({
               accessibilityLabel={it.placeId}
               pointerEvents={isHidden ? "none" : "auto"}
               style={{ opacity: isHidden ? 0 : 1 }}
-              onPress={() => onPick(it.placeId)}
+              onPress={() => !stoppedGlide.current && onPick(it.placeId)}
             >
               <Image
                 source={it.image}
