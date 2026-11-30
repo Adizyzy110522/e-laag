@@ -15,6 +15,7 @@ jest.mock("react-native-safe-area-context", () =>
 jest.mock("../services/reports", () => ({ sendReport: jest.fn(() => Promise.resolve()) }));
 
 const PLACE_UPDATE_HINT = "Which place, and what changed? (hours, prices, closed days, photos…)";
+const NAMED_PLACE_HINT = "What changed? (hours, prices, closed days, photos…)";
 const NEW_PLACE_HINT = "Place name, area, address, what it offers, opening hours, fees, social links…";
 
 const sendMessage = async (placeholder: string) => {
@@ -31,7 +32,7 @@ it("opened from a place: starts on Place update, names the place, and sends its 
   mockParams = { type: "place_update", placeId: "matalom-1" };
   await render(<ReportScreen />);
   expect(screen.getByText("About: Sample Resort 1")).toBeTruthy();
-  await sendMessage(PLACE_UPDATE_HINT);
+  await sendMessage(NAMED_PLACE_HINT);
   expect(sendReport).toHaveBeenCalledWith(
     expect.objectContaining({ type: "place_update", placeId: "matalom-1", message: "Now closed on Mondays" }),
   );
@@ -73,4 +74,16 @@ it("a place in the link without the Place update type: no place shown or sent", 
   expect(screen.queryByText(/^About:/)).toBeNull();
   await sendMessage(NEW_PLACE_HINT);
   expect((sendReport as jest.Mock).mock.calls[0][0].placeId).toBeUndefined();
+});
+
+it("with the place already named, the hint just asks what changed", async () => {
+  mockParams = { type: "place_update", placeId: "matalom-1" };
+  await render(<ReportScreen />);
+  expect(screen.getByPlaceholderText(NAMED_PLACE_HINT)).toBeTruthy();
+});
+
+it("Place update picked by hand (no place named) still asks which place", async () => {
+  await render(<ReportScreen />);
+  await act(async () => fireEvent.press(screen.getByText("Place update")));
+  expect(screen.getByPlaceholderText(PLACE_UPDATE_HINT)).toBeTruthy();
 });

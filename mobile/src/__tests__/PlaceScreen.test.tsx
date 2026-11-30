@@ -102,3 +102,13 @@ it("the Air-conditioned label can wrap after its hyphen (not mid-word)", async (
   await act(async () => fireEvent.press(screen.getByText("Details")));
   expect(screen.getByText("Air-​conditioned")).toBeTruthy();
 });
+
+it("the back button has a screen-reader label", () => {
+  expect(screen.getByLabelText("Go back")).toBeTruthy();
+});
+
+it("the whole area under the tabs takes swipes, not just the content", () => {
+  const area = screen.getByTestId("place-swipe-area");
+  expect(area.props.onMoveShouldSetResponder).toBeDefined();
+  expect(within(area).getByTestId("place-scroll")).toBeTruthy();
+});

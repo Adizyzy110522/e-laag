@@ -47,7 +47,7 @@
 
 - [ ] **Step 1: Failing tests.** `swipeTab("images", -80, 0) === "details"`; `swipeTab("images", -20, -0.6) === "details"`; `swipeTab("details", 80, 0) === "images"`; `swipeTab("images", 80, 0) === "images"`; `swipeTab("details", -80, 0) === "details"`; `swipeTab("images", -30, -0.1) === "images"`. `swipeClaims(40, 10)` true; `swipeClaims(10, 2)` false; `swipeClaims(40, 35)` false. Screen: spy `PanResponder.create`, call the content responder's `onPanResponderRelease` with `{dx: -120, vx: -0.8}` → "Amenities" is shown; then `{dx: 120}` → bento photos shown again.
 - [ ] **Step 2: Run** both test files → FAIL (module missing / tab not switching).
-- [ ] **Step 3: Implement** the helper and a `PanResponder` (`onMoveShouldSetPanResponder: (_, g) => swipeClaims(g.dx, g.dy)`, release/terminate → `pick(swipeTab(tab, g.dx, g.vx))` when it differs) on the scroll content wrapper. Read the current tab through a ref so the responder isn't stale.
+- [ ] **Step 3: Implement** the helper and a `PanResponder` (`onMoveShouldSetPanResponder: (_, g) => swipeClaims(g.dx, g.dy)`, release → `pick(swipeTab(tab, g.dx, g.vx))` when it differs) on the scroll content wrapper. *Built as: release only — a terminated gesture means the native scroll or another responder took over, so it must not switch tabs. Later moved to a wrapper around the whole scroll area so its padding and side margins take swipes too.* Read the current tab through a ref so the responder isn't stale.
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(place): swipe sideways to switch tabs`.
 

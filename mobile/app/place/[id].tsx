@@ -1,4 +1,4 @@
-import { ReactElement, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ReactElement, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Linking,
@@ -627,9 +627,8 @@ export default function PlaceScreen() {
   const [entered, setEntered] = useState(false); // false during the page intro, true afterwards
   const [viewer, setViewer] = useState<number | null>(null); // photo open in the gallery, if any
   // Swiping sideways on the content switches tabs. The handler is made once, so it reads the
-  // current tab and the switch function through refs.
+  // current tab and the switch function through refs (kept up to date after each render).
   const tabRef = useRef(tab);
-  tabRef.current = tab;
   const pickRef = useRef<(next: PlaceTab) => void>(() => {});
   const swipePan = useMemo(
     () =>
@@ -671,6 +670,20 @@ export default function PlaceScreen() {
     return () => clearInterval(timer);
   }, [place]);
 
+  const pick = (next: PlaceTab) => {
+    setTab(next);
+    Animated.timing(indicator, {
+      toValue: next === "images" ? 0 : 1,
+      duration: motion.fast,
+      easing: motion.ease,
+      useNativeDriver: true,
+    }).start();
+  };
+  useLayoutEffect(() => {
+    tabRef.current = tab;
+    pickRef.current = pick;
+  });
+
   if (!place) return null;
 
   const spacerH = height * SPACER;
@@ -687,16 +700,6 @@ export default function PlaceScreen() {
     outputRange: [1.12, 1],
   });
 
-  const pick = (next: "images" | "details") => {
-    setTab(next);
-    Animated.timing(indicator, {
-      toValue: next === "images" ? 0 : 1,
-      duration: motion.fast,
-      easing: motion.ease,
-      useNativeDriver: true,
-    }).start();
-  };
-  pickRef.current = pick;
 
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
@@ -803,7 +806,9 @@ export default function PlaceScreen() {
         </View>
       </Reveal>
 
-      {/* Tab content: the only part that scrolls. Each row animates in, and again on every tab switch. */}
+      {/* Tab content: the only part that scrolls. Each row animates in, and again on every tab switch.
+          The whole area under the tabs takes sideways swipes, padding and margins included. */}
+      <View testID="place-swipe-area" style={{ flex: 1 }} {...swipePan.panHandlers}>
       <Animated.ScrollView
         key={tab} // each tab gets its own scroll area, so switching always starts at the top
         testID="place-scroll"
@@ -812,9 +817,7 @@ export default function PlaceScreen() {
         contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 40 }}
       >
         <View
-          {...swipePan.panHandlers}
           style={{
-            flex: 1,
             width: colW,
             alignSelf: "center",
             paddingHorizontal: 24,
@@ -833,6 +836,7 @@ export default function PlaceScreen() {
           )}
         </View>
       </Animated.ScrollView>
+      </View>
 
       {/* Back button stays fixed. The dark chip keeps it visible over the light page. */}
       <Reveal
@@ -845,6 +849,8 @@ export default function PlaceScreen() {
               ? router.back()
               : router.replace(`/area/${place.areaId}`)
           }
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           hitSlop={8}
           style={{
             width: 40,

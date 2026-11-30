@@ -542,7 +542,8 @@ export default function ReportScreen() {
                   setMessage(v);
                   if (missing) setMissing(false);
                 }}
-                placeholder={current.hint}
+                // the place is already named above, so just ask what changed
+                placeholder={about ? "What changed? (hours, prices, closed days, photos…)" : current.hint}
                 multiline
                 textAlignVertical="top"
                 style={{
