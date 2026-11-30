@@ -138,15 +138,72 @@ export function Carousel({
     [speed],
   );
 
+  // On a device, an animation's exact position comes back a frame or two after
+  // it's asked for (stopAnimation), and a setValue stops whatever is running on
+  // that value. So nothing that depends on the position (starting a fling or the
+  // drift, applying a drag move, an exit's hidden cards) runs until every read
+  // in flight has landed.
+  const pendingReads = useRef(0);
+  const afterReads = useRef<(() => void)[]>([]);
+  const touching = useRef(false);
+  const whenKnown = useCallback((fn: () => void) => {
+    if (pendingReads.current === 0) fn();
+    else afterReads.current.push(fn);
+  }, []);
+  const readValue = useCallback(
+    (v: Animated.Value, use: (value: number) => void) => {
+      pendingReads.current++;
+      v.stopAnimation((value) => {
+        use(value);
+        if (--pendingReads.current > 0) return;
+        if (dragging.current) pos.setValue(posNow()); // catch up with moves made meanwhile
+        const queued = afterReads.current;
+        afterReads.current = [];
+        queued.forEach((fn) => fn());
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pos],
+  );
+
+  // show the hidden cards once each is safely off-screen — decided only while
+  // the strip moves at plain drift speed (re-decided whenever it goes back to that)
+  const scheduleReveal = useCallback(() => {
+    if (reveal.current) clearTimeout(reveal.current);
+    reveal.current = null;
+    if (dragging.current || glide.current || touching.current || pendingReads.current > 0 || leaving.current) return;
+    setHidden((h) => {
+      if (h.size === 0) return h;
+      const wait = revealAfterMs(h, cardXs(count, S, posNow() + driftNow(), 0), width, speed);
+      if (wait === 0) return new Set();
+      reveal.current = setTimeout(() => setHidden(new Set()), wait);
+      return h;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count, S, width, speed, driftNow]);
+
+  // a hand on the strip: cards waiting to be revealed show now, so none can be
+  // dragged into view as a hole
+  const revealForTouch = useCallback(() => {
+    if (off.current || leaving.current) return;
+    if (reveal.current) clearTimeout(reveal.current);
+    reveal.current = null;
+    setHidden((h) => (h.size === 0 ? h : new Set()));
+  }, []);
+
   const startDrift = useCallback(() => {
-    if (loop.current || S <= 0 || reducedRef.current) return;
-    driftT0.current = Date.now();
-    drifting.current = true;
-    loop.current = Animated.loop(
-      Animated.timing(drift, { toValue: S, duration: (S / speed) * 1000, easing: Easing.linear, useNativeDriver: true }),
-    );
-    loop.current.start();
-  }, [S, speed, drift]);
+    whenKnown(() => {
+      if (loop.current || S <= 0 || reducedRef.current) return;
+      if (touching.current || dragging.current || glide.current) return;
+      driftT0.current = Date.now();
+      drifting.current = true;
+      loop.current = Animated.loop(
+        Animated.timing(drift, { toValue: S, duration: (S / speed) * 1000, easing: Easing.linear, useNativeDriver: true }),
+      );
+      loop.current.start();
+      scheduleReveal();
+    });
+  }, [S, speed, drift, whenKnown, scheduleReveal]);
 
   // pause: fold the drift's exact progress into `pos` (drift + pos is unchanged), drift back to 0
   const pauseDrift = useCallback(() => {
@@ -154,51 +211,54 @@ export function Carousel({
     loop.current.stop();
     loop.current = null;
     drifting.current = false;
-    drift.stopAnimation((d) => {
+    readValue(drift, (d) => {
       posKnown.current += d;
-      pos.setValue(posNow());
       drift.setValue(0);
+      pos.setValue(posNow());
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drift, pos]);
+  }, [drift, pos, readValue]);
 
   // stop a glide where it is, then continue once its exact position is known
   const stopGlide = useCallback(
     (then?: () => void) => {
       const g = glide.current;
-      if (!g) return then?.();
-      glide.current = null;
-      g.stop();
-      pos.stopAnimation((v) => {
-        posKnown.current = v;
-        then?.();
-      });
+      if (g) {
+        glide.current = null;
+        g.stop();
+        readValue(pos, (v) => {
+          posKnown.current = v;
+        });
+      }
+      if (then) whenKnown(then);
     },
-    [pos],
+    [pos, readValue, whenKnown],
   );
 
   const endDrag = useCallback(
     (g: PanResponderGestureState) => {
       dragging.current = false;
+      touching.current = false; // released: the finger is up (this runs before onTouchEnd)
       posKnown.current += dragDx.current;
       dragDx.current = 0;
       if (leaving.current) return;
-      if (Math.abs(g.vx) > 0.05) {
+      if (Math.abs(g.vx) <= 0.05) return startDrift();
+      whenKnown(() => {
+        if (leaving.current || touching.current || dragging.current) return;
         const a = Animated.decay(pos, { velocity: g.vx, deceleration: DRAG.deceleration, useNativeDriver: true });
         glide.current = a;
         a.start(({ finished }) => {
-          if (!finished || glide.current !== a) return;
+          if (glide.current !== a) return;
           glide.current = null;
-          pos.stopAnimation((v) => {
+          if (!finished) return;
+          readValue(pos, (v) => {
             posKnown.current = v;
-            if (visibleRef.current && !leaving.current) startDrift();
           });
+          if (visibleRef.current && !leaving.current) startDrift();
         });
-      } else {
-        startDrift();
-      }
+      });
     },
-    [pos, startDrift],
+    [pos, startDrift, whenKnown, readValue],
   );
 
   const pan = useMemo(
@@ -210,26 +270,30 @@ export function Carousel({
           dragDx.current = 0;
           stopGlide();
           pauseDrift();
+          revealForTouch();
         },
         onPanResponderMove: (_, g) => {
           if (leaving.current) return;
           dragDx.current = g.dx;
-          pos.setValue(posNow());
+          if (pendingReads.current === 0) pos.setValue(posNow());
         },
         onPanResponderRelease: (_, g) => endDrag(g),
         onPanResponderTerminate: (_, g) => endDrag(g),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [stopGlide, pauseDrift, endDrag, pos],
+    [stopGlide, pauseDrift, endDrag, revealForTouch, pos],
   );
 
   // any touch pauses the drift; one that lands on a glide just stops it (no tap)
   const onTouchStart = () => {
+    touching.current = true;
     stoppedGlide.current = glide.current !== null;
     stopGlide();
     pauseDrift();
+    revealForTouch();
   };
   const onTouchEnd = () => {
+    touching.current = false;
     if (dragging.current || glide.current || leaving.current || !visibleRef.current) return;
     startDrift();
   };
@@ -263,7 +327,7 @@ export function Carousel({
         if (visible) {
           leaving.current = false;
           const begin = () => {
-          if (!dragging.current && !glide.current) startDrift();
+          startDrift(); // waits for pending reads; skipped under a finger or a glide
           slide.current = Animated.timing(offset, {
             toValue: 0,
             duration: CAROUSEL.entryMs,
@@ -272,13 +336,7 @@ export function Carousel({
           });
           slide.current.start(({ finished }) => {
             if (!finished || cancelled) return;
-            // show the hidden cards once each is safely off-screen
-            setHidden((h) => {
-              const wait = revealAfterMs(h, cardXs(count, S, posNow() + driftNow(), 0), width, speed);
-              if (wait === 0) return new Set();
-              reveal.current = setTimeout(() => setHidden(new Set()), wait);
-              return h;
-            });
+            scheduleReveal();
           });
           };
           if (!off.current) return begin(); // mid-exit: turn around from where it is
@@ -330,7 +388,7 @@ export function Carousel({
       frame.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, width, S, count, cardW, speed, drift, offset, fade, driftNow, startDrift, stopGlide]);
+  }, [visible, width, S, count, cardW, speed, drift, offset, fade, driftNow, startDrift, stopGlide, scheduleReveal]);
 
   useEffect(
     () => () => {

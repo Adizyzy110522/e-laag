@@ -428,3 +428,111 @@ test("dragging during the entry is allowed and the entry still finishes", async 
   expect(stripTranslate()).toBeGreaterThan(-items.length * step - 1);
   expect(stripTranslate()).toBeLessThan(W);
 });
+
+// ---- device timing: exact positions come back a frame late (native stopAnimation) ----
+/** Like the native driver: stopAnimation's callback arrives ~a frame later, with the value at the moment it was asked. */
+function deferStopAnimation() {
+  const proto = Animated.Value.prototype as unknown as {
+    stopAnimation(cb?: (v: number) => void): void;
+    __getValue(): number;
+  };
+  const real = proto.stopAnimation;
+  jest.spyOn(proto, "stopAnimation").mockImplementation(function (this: typeof proto, cb?: (v: number) => void) {
+    real.call(this);
+    const v = this.__getValue();
+    if (cb) setTimeout(() => cb(v), 16);
+  });
+}
+const touchStart = () => act(async () => screen.getByTestId("home-carousel").props.onTouchStart?.({}));
+const touchEnd = () => act(async () => screen.getByTestId("home-carousel").props.onTouchEnd?.({}));
+
+/** Event log: every setValue, and when the fling (decay) and the drift (loop) start. On a device a setValue stops a running animation, so a start must come after the late read has landed. */
+function eventLog() {
+  const log: string[] = [];
+  const proto = Animated.Value.prototype as unknown as { setValue(v: number): void };
+  const realSet = proto.setValue;
+  jest.spyOn(proto, "setValue").mockImplementation(function (this: unknown, v: number) {
+    log.push("set");
+    realSet.call(this, v);
+  });
+  const realLoop = Animated.loop;
+  jest.spyOn(Animated, "loop").mockImplementation((anim, cfg) => {
+    const l = realLoop(anim, cfg);
+    return { ...l, start: (cb?: Parameters<Animated.CompositeAnimation["start"]>[0]) => (log.push("drift"), l.start(cb)), stop: l.stop.bind(l) };
+  });
+  return log;
+}
+
+test("a quick flick that lifts before the drift's position comes back glides only after it lands", async () => {
+  const { pan } = await draggable();
+  deferStopAnimation();
+  await touchStart();
+  await grant(pan);
+  await move(pan, 30);
+  const log = eventLog();
+  const realDecay = Animated.decay as jest.Mock;
+  const inner = realDecay.getMockImplementation()!;
+  realDecay.mockImplementation((v, cfg) => {
+    const d = inner(v, cfg);
+    return { ...d, start: (cb?: Parameters<Animated.CompositeAnimation["start"]>[0]) => (log.push("glide"), d.start(cb)) };
+  });
+  await release(pan, 30, 1.2); // before the 16 ms read lands
+  await advance(20);
+  expect(log).toContain("glide");
+  expect(log.lastIndexOf("glide")).toBeGreaterThan(log.lastIndexOf("set"));
+});
+
+test("a very short tap restarts the drift only after its reset lands (no crawl, no freeze)", async () => {
+  await draggable();
+  deferStopAnimation();
+  const log = eventLog();
+  await touchStart();
+  await touchEnd(); // lifted before the fold's read arrived
+  await advance(20);
+  expect(log).toContain("drift");
+  expect(log.lastIndexOf("drift")).toBeGreaterThan(log.lastIndexOf("set"));
+});
+
+test("grabbing mid-glide doesn't jump back while the glide's position is read", async () => {
+  const { pan } = await draggable();
+  await grant(pan);
+  await release(pan, 40, 1);
+  await advance(200);
+  deferStopAnimation();
+  const before = stripTranslate();
+  await touchStart();
+  await grant(pan);
+  await move(pan, 10); // inside the read window
+  expect(stripTranslate()).toBeGreaterThanOrEqual(before - 1);
+  await advance(20);
+  expect(stripTranslate()).toBeCloseTo(before + 10);
+});
+
+test("a glide that settles under a resting finger doesn't start the drift under it", async () => {
+  const { pan } = await draggable();
+  deferStopAnimation();
+  await grant(pan);
+  await release(pan, 40, 1);
+  await advance(510); // the glide settles; its exact position is being read
+  const loop = jest.spyOn(Animated, "loop");
+  await touchStart(); // finger lands in that window and stays
+  await advance(40);
+  expect(loop).not.toHaveBeenCalled();
+});
+
+test("touching right after the entry shows the cards that were waiting (no holes to drag into view)", async () => {
+  const { pan } = await draggable(); // entry finished, some cards still waiting to be revealed
+  expect(hiddenCards().length).toBeGreaterThan(0);
+  await touchStart();
+  await grant(pan);
+  expect(hiddenCards()).toHaveLength(0);
+});
+
+test("a fling from a real touch (finger down, then released) glides", async () => {
+  const { pan } = await draggable();
+  await touchStart();
+  await grant(pan);
+  await move(pan, 40);
+  await release(pan, 40, 1.2); // the release arrives before onTouchEnd
+  expect(decays.length).toBeGreaterThan(0);
+});
