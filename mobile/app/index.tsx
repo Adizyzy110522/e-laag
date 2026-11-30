@@ -340,16 +340,20 @@ export default function Home() {
 
   const toggle = () => {
     const v = isOpenRef.current ? 0 : 1;
+    // opening: the carousel leaves first, then the cards rise in and the bar lifts
+    const delay = v === 1 ? Math.round(CAROUSEL.exitMs * 0.6) : 0;
     Animated.parallel([
       Animated.timing(open, {
         toValue: v,
         duration: 650,
+        delay,
         easing: motion.ease,
         useNativeDriver: true,
       }),
       Animated.timing(liftV, {
         toValue: v,
         duration: 650,
+        delay,
         easing: motion.ease,
         useNativeDriver: true,
       }),
@@ -735,7 +739,7 @@ export default function Home() {
 
       {/* Swipe up (or tap) for the areas; the arrow bobs while closed */}
       <View style={{ position: "absolute", bottom: insets.bottom + 28, alignSelf: "center" }}>
-        <AreasHandle open={isOpen} enabled={!searching} opacity={buttonOpacity} onToggle={toggle} />
+        <AreasHandle open={isOpen} enabled={!searching} active={introSettled} opacity={buttonOpacity} onToggle={toggle} />
       </View>
     </View>
   );

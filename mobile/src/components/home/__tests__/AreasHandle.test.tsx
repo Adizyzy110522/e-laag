@@ -71,3 +71,10 @@ test("disabled ignores touches", async () => {
   await render(<AreasHandle open={false} enabled={false} opacity={one} onToggle={() => {}} />);
   expect(screen.getByTestId("areas-handle").props.pointerEvents).toBe("none");
 });
+
+test("no bob while Home isn't active (another page is showing)", async () => {
+  const loop = jest.spyOn(Animated, "loop");
+  await render(<AreasHandle open={false} enabled active={false} opacity={one} onToggle={() => {}} />);
+  await flush();
+  expect(loop).not.toHaveBeenCalled();
+});

@@ -23,11 +23,14 @@ export function swipeIntent(dy: number, vy: number, open: boolean): "open" | "cl
 export function AreasHandle({
   open,
   enabled,
+  active = true,
   opacity,
   onToggle,
 }: {
   open: boolean;
   enabled: boolean;
+  /** false while Home isn't showing (another page is on top): no bob */
+  active?: boolean;
   opacity: Animated.WithAnimatedValue<number>;
   onToggle: () => void;
 }) {
@@ -48,7 +51,7 @@ export function AreasHandle({
   useEffect(() => {
     let cancelled = false;
     let loop: Animated.CompositeAnimation | null = null;
-    if (open || !enabled) {
+    if (open || !enabled || !active) {
       bob.setValue(0);
       return;
     }
@@ -65,7 +68,7 @@ export function AreasHandle({
       cancelled = true;
       loop?.stop();
     };
-  }, [open, enabled, bob]);
+  }, [open, enabled, active, bob]);
 
   const pan = useMemo(
     () =>

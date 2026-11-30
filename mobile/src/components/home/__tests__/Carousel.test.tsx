@@ -102,3 +102,53 @@ test("reduced motion: no drift, just a fade", async () => {
   expect(loop).not.toHaveBeenCalled();
   expect(configs.some((c) => c.duration === 1400)).toBe(false);
 });
+
+const windowX = () => {
+  const s = require("react-native").StyleSheet.flatten(screen.getByTestId("carousel-window").props.style);
+  return (s.transform as { translateX: number }[])[0].translateX;
+};
+const W = require("react-native").Dimensions.get("window").width;
+
+test("before it's ever shown, the whole row is off-screen to the left", async () => {
+  await render(<Carousel items={items} visible={false} onPick={() => {}} />);
+  expect(windowX()).toBe(-W);
+});
+
+test("after the exit, the whole row is off-screen to the right", async () => {
+  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(2000);
+  expect(windowX()).toBe(0);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await advance(800);
+  expect(windowX()).toBe(W);
+});
+
+test("re-entering mid-exit turns around instead of jumping back to the left", async () => {
+  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(2000);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await advance(300); // exit still running
+  await rerender(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(0);
+  expect(windowX()).not.toBe(-W);
+});
+
+test("the drift stops once the row has left, and restarts when it comes back", async () => {
+  const stops: jest.Mock[] = [];
+  const realLoop = Animated.loop;
+  const loop = jest.spyOn(Animated, "loop").mockImplementation((a, cfg) => {
+    const l = realLoop(a, cfg);
+    const stop = jest.fn(l.stop.bind(l));
+    stops.push(stop);
+    return { ...l, start: l.start.bind(l), stop };
+  });
+  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(2000);
+  expect(loop).toHaveBeenCalledTimes(1);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await advance(800);
+  expect(stops[0]).toHaveBeenCalled();
+  await rerender(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(0);
+  expect(loop).toHaveBeenCalledTimes(2);
+});

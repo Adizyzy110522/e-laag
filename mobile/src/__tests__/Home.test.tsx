@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { AccessibilityInfo, BackHandler, Keyboard } from "react-native";
-import { useFakeTiming } from "../../test/fakeTiming";
+import { AccessibilityInfo, Animated, BackHandler, Keyboard } from "react-native";
+import { fakeTiming, useFakeTiming } from "../../test/fakeTiming";
 import Home from "../../app/index";
 
 // --- expo-router: push spy; focus effect that tests can re-run (blur + focus) ---
@@ -175,4 +175,18 @@ test("coming back from a place opened via the list restores the list, carousel h
   await settle();
   expect(screen.getByTestId("search-index")).toBeTruthy();
   expect(carousel().props.pointerEvents).toBe("none");
+});
+
+test("opening the areas waits for the carousel to leave first", async () => {
+  await home();
+  const configs: Animated.TimingAnimationConfig[] = [];
+  jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
+    configs.push(cfg);
+    return fakeTiming(v, cfg);
+  });
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  const rise = configs.filter((c) => c.toValue === 1 && c.duration === 650);
+  expect(rise.length).toBeGreaterThan(0);
+  // the cards (open) and the bar lift (liftV) wait; the chevron flip may not
+  expect(rise.filter((c) => (c.delay ?? 0) >= 400).length).toBeGreaterThanOrEqual(2);
 });

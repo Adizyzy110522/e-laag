@@ -52,30 +52,34 @@ export function Carousel({
   const copies = S > 0 ? Math.max(2, Math.ceil(width / S) + 1) : 0;
 
   const drift = useRef(new Animated.Value(0)).current; // 0 → S, looped
-  const offset = useRef(new Animated.Value(-width)).current; // entry/exit slide
+  // Slides a screen-wide window (the strip drifts inside it): −width = all off
+  // to the left, 0 = in place, +width = all off to the right.
+  const offset = useRef(new Animated.Value(-width)).current;
   const fade = useRef(new Animated.Value(1)).current; // reduce motion fades instead
   const slide = useRef<Animated.CompositeAnimation | null>(null);
   const loop = useRef<Animated.CompositeAnimation | null>(null);
-  const everShown = useRef(false);
+  const off = useRef(true); // fully off-screen (never shown, or the exit finished)
 
   useEffect(() => {
     let cancelled = false;
     slide.current?.stop();
-    if (!visible && !everShown.current) return; // never shown: stay off to the left
+    if (!visible && off.current) return; // already gone: nothing to do
     AccessibilityInfo.isReduceMotionEnabled()
       .catch(() => false)
       .then((reduced) => {
         if (cancelled) return;
         if (reduced) {
           offset.setValue(0);
+          off.current = !visible;
           slide.current = Animated.timing(fade, { toValue: visible ? 1 : 0, duration: 300, useNativeDriver: true });
           slide.current.start();
           return;
         }
         fade.setValue(1);
         if (visible) {
-          everShown.current = true;
-          offset.setValue(-width);
+          // from fully off: start at the left edge; mid-exit: turn around from where it is
+          if (off.current) offset.setValue(-width);
+          off.current = false;
           slide.current = Animated.timing(offset, {
             toValue: 0,
             duration: CAROUSEL.entryMs,
@@ -95,14 +99,19 @@ export function Carousel({
             loop.current.start();
           }
         } else {
-          // keeps drifting while it leaves; the slide's ease-in takes over
+          // keeps drifting while it leaves; once fully off, the drift stops too
           slide.current = Animated.timing(offset, {
             toValue: width,
             duration: CAROUSEL.exitMs,
             easing: Easing.in(Easing.cubic),
             useNativeDriver: true,
           });
-          slide.current.start();
+          slide.current.start(({ finished }) => {
+            if (!finished || cancelled) return;
+            off.current = true;
+            loop.current?.stop();
+            loop.current = null;
+          });
         }
       });
     return () => {
@@ -118,10 +127,7 @@ export function Carousel({
     [],
   );
 
-  const translateX = useMemo(
-    () => Animated.add(Animated.add(Animated.modulo(drift, Math.max(S, 1)), -S), offset),
-    [drift, offset, S],
-  );
+  const stripX = useMemo(() => Animated.add(Animated.modulo(drift, Math.max(S, 1)), -S), [drift, S]);
 
   if (copies === 0) return null;
   const strip = Array.from({ length: copies }, (_, c) => items.map((it) => ({ ...it, key: `${c}-${it.placeId}` }))).flat();
@@ -136,7 +142,11 @@ export function Carousel({
         opacity: opacity ? Animated.multiply(opacity, fade) : fade,
       }}
     >
-      <Animated.View style={{ flexDirection: "row", gap: CAROUSEL.gap, transform: [{ translateX }] }}>
+      <Animated.View
+        testID="carousel-window"
+        style={{ width, height: CAROUSEL.cardH, overflow: "hidden", transform: [{ translateX: offset }] }}
+      >
+      <Animated.View style={{ flexDirection: "row", gap: CAROUSEL.gap, transform: [{ translateX: stripX }] }}>
         {strip.map((it) => (
           <Pressable
             key={it.key}
@@ -156,6 +166,7 @@ export function Carousel({
             />
           </Pressable>
         ))}
+      </Animated.View>
       </Animated.View>
     </Animated.View>
   );
