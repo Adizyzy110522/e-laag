@@ -82,3 +82,18 @@ it("swiping left shows Details, swiping right goes back to Images", async () => 
   expect(screen.getByTestId("place-photo-0")).toBeTruthy();
   create.mockRestore();
 });
+
+it("the report button opens Report on 'Place update' for this place", async () => {
+  await act(async () => fireEvent.press(screen.getByLabelText("Report changes to this place")));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/report",
+    params: { type: "place_update", placeId: "matalom-1" },
+  });
+});
+
+it("switching tabs starts the new tab at the top (not where the other tab was scrolled to)", async () => {
+  const before = screen.getByTestId("place-scroll");
+  await act(async () => fireEvent.press(screen.getByText("Details")));
+  // a fresh scroll area for the new tab, so it opens at the top
+  expect(screen.getByTestId("place-scroll")).not.toBe(before);
+});

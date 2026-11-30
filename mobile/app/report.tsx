@@ -16,12 +16,13 @@ import {
   ViewStyle,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { useNavigation, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { PrimaryButton } from "../src/components/brand";
 import { devContact } from "../src/config/contact";
 import { ReportType, sendReport } from "../src/services/reports";
+import { getPlace } from "../src/data/mock";
 
 const inOut = Easing.bezier(0.65, 0, 0.35, 1);
 
@@ -337,7 +338,12 @@ export default function ReportScreen() {
   const exit = useRef(new Animated.Value(0)).current;
   const leaving = useRef(false);
 
-  const [kind, setKind] = useState<ReportType>("new_place");
+  // Opened from a place's page: start on that report type and say which place it's about.
+  const params = useLocalSearchParams<{ type?: string; placeId?: string }>();
+  const about = getPlace(params.placeId);
+  const [kind, setKind] = useState<ReportType>(
+    TYPES.find((x) => x.value === params.type)?.value ?? "new_place",
+  );
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
@@ -383,6 +389,7 @@ export default function ReportScreen() {
         type: kind,
         name: name.trim() || "Anonymous",
         message: message.trim(),
+        ...(about ? { placeId: about.id } : {}),
       });
       setStatus("sent");
     } catch {
@@ -508,6 +515,11 @@ export default function ReportScreen() {
                   );
                 })}
               </View>
+              {about ? (
+                <Text style={[type.body, { color: t.textSecondary, marginTop: 10 }]}>
+                  {`About: ${about.name}`}
+                </Text>
+              ) : null}
             </Reveal>
 
             <Reveal exit={exit} delay={300}>

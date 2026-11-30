@@ -1,7 +1,8 @@
 import { Platform } from "react-native";
 
 export type ReportType = "new_place" | "place_update" | "app_bug";
-export type Report = { type: ReportType; name: string; message: string };
+// placeId: set when the report was opened from a place's page, so it's clear which place it's about
+export type Report = { type: ReportType; name: string; message: string; placeId?: string };
 
 // TODO: replace the body with a POST to the Worker API (e.g. https://api.yourdomain.com/reports),
 // which saves the report in D1 so it shows up in the admin panel. Until then this only simulates sending.

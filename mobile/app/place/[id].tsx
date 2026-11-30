@@ -804,6 +804,7 @@ export default function PlaceScreen() {
 
       {/* Tab content: the only part that scrolls. Each row animates in, and again on every tab switch. */}
       <Animated.ScrollView
+        key={tab} // each tab gets its own scroll area, so switching always starts at the top
         testID="place-scroll"
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
@@ -854,6 +855,34 @@ export default function PlaceScreen() {
           }}
         >
           <Feather name="arrow-left" size={22} color={palette.parchment} />
+        </Pressable>
+      </Reveal>
+
+      {/* Report changes: opens the Report screen already set to "Place update" for this place */}
+      <Reveal
+        delay={150}
+        style={{ position: "absolute", top: insets.top + 12, right: 20 }}
+      >
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: "/report",
+              params: { type: "place_update", placeId: place.id },
+            })
+          }
+          accessibilityRole="button"
+          accessibilityLabel="Report changes to this place"
+          hitSlop={8}
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: radius.md,
+            backgroundColor: "rgba(23,23,23,0.45)",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <MaterialCommunityIcons name="flag-outline" size={20} color={palette.parchment} />
         </Pressable>
       </Reveal>
 
