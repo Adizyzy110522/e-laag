@@ -183,17 +183,19 @@ export default function Home() {
     run([...closePanel(), to(top, 1, 750), to(idx, 0, 250), to(res, 1, 450, 200, Easing.out(Easing.cubic))]);
   }, [setMode, run, closePanel, to, top, idx, res]);
 
-  // Areas: open = the bar lifts, then the carousel leaves, then the cards rise;
-  // close = the cards go, then the bar settles, then the carousel returns.
+  // Areas: open = the carousel leaves as the bar lifts, then the cards rise;
+  // close = the cards go, then the carousel enters as the bar settles.
   const toggle = useCallback(() => {
     if (!isOpenRef.current) {
       setIsOpen(true);
-      run([to(liftV, 1, 650, 0, motion.ease)], () =>
-        carouselAwayThen(() => run([to(open, 1, 650, 0, motion.ease)])),
-      );
+      run([to(liftV, 1, 650, 0, motion.ease)]);
+      carouselAwayThen(() => run([to(open, 1, 650, 0, motion.ease)]));
     } else {
       setIsOpen(false);
-      run([to(open, 0, 650, 0, motion.ease)], () => run([to(liftV, 0, 650, 0, motion.ease)], carouselBack));
+      run([to(open, 0, 650, 0, motion.ease)], () => {
+        run([to(liftV, 0, 650, 0, motion.ease)]);
+        carouselBack();
+      });
     }
   }, [setIsOpen, run, to, liftV, open, carouselAwayThen, carouselBack]);
 

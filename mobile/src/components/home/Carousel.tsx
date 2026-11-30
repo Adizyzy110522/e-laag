@@ -100,6 +100,7 @@ export function Carousel({
   const driftT0 = useRef(Date.now()); // when the drift last started from 0
   const off = useRef(true); // fully off-screen (never shown, or the exit finished)
   const reveal = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const frame = useRef<number | null>(null); // pending "show again" after a reposition
   const latest = useRef({ onExited });
   latest.current = { onExited };
 
@@ -131,17 +132,9 @@ export function Carousel({
           if (visible) off.current = false;
           return;
         }
-        fade.setValue(1);
+        if (!visible) fade.setValue(1);
         if (visible) {
-          if (off.current) {
-            // from fully off: restart the drift from the top of the strip (its timing
-            // is sized for a full lap; a mid-lap start would crawl), wait at the left
-            if (!loop.current && S > 0) drift.setValue(0);
-            offset.setValue(-width);
-            const d = loop.current ? driftNow() : 0;
-            setHidden(hiddenForEntry(cardXs(count, S, d, -width), cardW));
-          }
-          off.current = false;
+          const begin = () => {
           if (!loop.current && S > 0) {
             driftT0.current = Date.now();
             loop.current = Animated.loop(
@@ -165,6 +158,26 @@ export function Carousel({
               return h;
             });
           });
+          };
+          if (!off.current) return begin(); // mid-exit: turn around from where it is
+          off.current = false;
+          // From fully off: blank the row, then reposition it (the native moves land
+          // at once, the hidden cards only on React's next commit — showing it in
+          // between would flash cards), restart the drift from the top of the strip
+          // (its timing is sized for a full lap; a mid-lap start would crawl), and
+          // wait at the left. Show it again a couple of frames later and go.
+          fade.setValue(0);
+          if (!loop.current && S > 0) drift.setValue(0);
+          offset.setValue(-width);
+          setHidden(hiddenForEntry(cardXs(count, S, loop.current ? driftNow() : 0, -width), cardW));
+          frame.current = requestAnimationFrame(() => {
+            frame.current = requestAnimationFrame(() => {
+              frame.current = null;
+              if (cancelled) return;
+              fade.setValue(1);
+              begin();
+            });
+          });
         } else {
           // the cards waiting off the left edge stay hidden; the visible ones leave whole
           setHidden((h) => new Set([...h, ...hiddenForExit(cardXs(count, S, driftNow(), 0), cardW)]));
@@ -185,6 +198,8 @@ export function Carousel({
       });
     return () => {
       cancelled = true;
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
     };
   }, [visible, width, S, count, cardW, speed, drift, offset, fade, driftNow]);
 

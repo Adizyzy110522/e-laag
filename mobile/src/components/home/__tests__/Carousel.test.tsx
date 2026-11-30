@@ -68,7 +68,7 @@ test("entry: fast in from the left, braking (ease-out), then drift", async () =>
   const { configs, loop } = captureTimings();
   const { rerender } = await render(<Carousel items={items} visible={false} onPick={() => {}} />);
   await rerender(<Carousel items={items} visible onPick={() => {}} />);
-  await advance(0);
+  await advance(50); // the entry starts a couple of frames after the reposition
   const entry = configs.find((c) => c.duration === 1400)!;
   expect(entry).toBeDefined();
   expect(entry.easing!(0.2)).toBeGreaterThan(0.4);
@@ -129,7 +129,7 @@ test("the drift stops once the row has left, and restarts when it comes back", a
   await advance(800);
   expect(stops[0]).toHaveBeenCalled();
   await rerender(<Carousel items={items} visible onPick={() => {}} />);
-  await advance(0);
+  await advance(50); // the entry starts a couple of frames after the reposition
   expect(loop).toHaveBeenCalledTimes(2);
 });
 
@@ -234,4 +234,17 @@ test("already gone when told to leave: reports it right away", async () => {
   await rerender(<Carousel items={items} visible={false} onPick={() => {}} onExited={onExited} />);
   await advance(0);
   expect(onExited).toHaveBeenCalled();
+});
+
+test("no blink on re-entry: the row stays blank until it's repositioned and the right cards are hidden", async () => {
+  const rootOpacity = () => require("react-native").StyleSheet.flatten(screen.getByTestId("home-carousel").props.style).opacity;
+  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(60_000);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await advance(800); // fully gone
+  await rerender(<Carousel items={items} visible onPick={() => {}} />);
+  await act(async () => {}); // reposition happens; not a frame later yet
+  expect(rootOpacity()).toBe(0);
+  await advance(50); // next frame: shown again, entry running
+  expect(rootOpacity()).toBe(1);
 });

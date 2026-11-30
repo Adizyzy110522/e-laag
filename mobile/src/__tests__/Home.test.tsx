@@ -181,31 +181,6 @@ test("coming back from a place opened via the list restores the list, carousel h
 const opacityOf = (id: string) => require("react-native").StyleSheet.flatten(screen.getByTestId(id).props.style).opacity;
 const carouselShowing = () => carousel().props.pointerEvents === "auto";
 
-test("Show Areas: the bar lifts first, then the carousel leaves, then the cards rise", async () => {
-  await home();
-  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
-  await settle(300); // bar lifting
-  expect(carouselShowing()).toBe(true);
-  expect(opacityOf("area-matalom")).toBe(0);
-  await settle(400); // t=700: bar done → carousel leaving
-  expect(carouselShowing()).toBe(false);
-  await settle(600); // t=1300: carousel still on its way out
-  expect(opacityOf("area-matalom")).toBe(0);
-  await settle(1000); // t=2300: carousel gone → cards risen
-  expect(opacityOf("area-matalom")).toBe(1);
-});
-
-test("closing the areas: the cards go, then the bar settles, then the carousel comes back", async () => {
-  await home();
-  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
-  await settle();
-  await act(async () => fireEvent.press(screen.getByLabelText("Close areas")));
-  await settle(1000); // cards gone (650), bar settling
-  expect(carouselShowing()).toBe(false);
-  await settle(400); // t=1400: bar settled (650 + 650) → carousel back
-  expect(carouselShowing()).toBe(true);
-});
-
 test("typing: the bar rises, then the carousel leaves, then the list fades in", async () => {
   await home();
   await type("r");
@@ -227,5 +202,27 @@ test("back from the list: the list fades, the bar settles, then the carousel com
   await settle(700); // list gone (300), bar settling (750)
   expect(carouselShowing()).toBe(false);
   await settle(500); // t=1200: bar settled → carousel back
+  expect(carouselShowing()).toBe(true);
+});
+
+test("Show Areas: the carousel leaves as the bar lifts, then the cards rise", async () => {
+  await home();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle(100); // bar lifting and carousel leaving together
+  expect(carouselShowing()).toBe(false);
+  await settle(500); // t=600: carousel still on its way out
+  expect(opacityOf("area-matalom")).toBe(0);
+  await settle(800); // t=1400: carousel gone (700) → cards risen (650)
+  expect(opacityOf("area-matalom")).toBe(1);
+});
+
+test("closing the areas: the cards go, then the carousel enters as the bar settles", async () => {
+  await home();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle();
+  await act(async () => fireEvent.press(screen.getByLabelText("Close areas")));
+  await settle(500); // cards going
+  expect(carouselShowing()).toBe(false);
+  await settle(300); // t=800: cards gone (650) → bar settling and carousel entering together
   expect(carouselShowing()).toBe(true);
 });
