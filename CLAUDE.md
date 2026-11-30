@@ -22,6 +22,8 @@ Before writing Expo code, read the versioned docs at https://docs.expo.dev/versi
 - **Planned backend (not built yet):** a Cloudflare Worker with D1 and R2, and offline caching through
   expo-sqlite and expo-file-system.
 - **Windows:** keep the repo at a short path (`C:\dev\...`). Deep paths break the Android C++ build.
+  - The Android SDK must be at a path without spaces (`C:\Android\Sdk`), and the build uses CMake 3.31.6
+    via `mobile/android/local.properties`. See README.md for why.
 
 ## Conventions
 

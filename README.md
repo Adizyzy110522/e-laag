@@ -12,13 +12,20 @@ Built with Expo SDK 58 (React Native 0.88, expo-router, TypeScript). The app liv
 | Git for Windows | any recent | Line endings: keep the default (`core.autocrlf=true`). |
 | Node.js | **24.x** (see [`mobile/.nvmrc`](mobile/.nvmrc)) | npm 11 comes with it. |
 | JDK | the `jbr` bundled with Android Studio (or JDK 17+) | Set `JAVA_HOME` to it. |
-| Android SDK | platforms `android-36`, build-tools 36, NDK `27.1.12297006`, CMake 3.22.1 / 3.31.6 | Default path `%LOCALAPPDATA%\Android\Sdk`. Set `ANDROID_HOME` to it and add `%ANDROID_HOME%\platform-tools` to `PATH`. |
+| Android SDK | platform `android-37`, NDK `27.1.12297006`, **CMake 3.31.6** | Put it at a path **without spaces**, like `C:\Android\Sdk` (see below). Set `ANDROID_HOME` to it and add `%ANDROID_HOME%\platform-tools` and `%ANDROID_HOME%\emulator` to `PATH`. Gradle downloads build-tools 37 by itself. |
 
-You don't need Android Studio's interface: `sdkmanager` (in the SDK's `cmdline-tools`) can install
-everything.
+You can install the SDK packages from Android Studio (**SDK Manager → SDK Tools → Show Package Details**)
+or with `sdkmanager` (in the SDK's `cmdline-tools`).
 
 - **PowerShell note:** `sdkmanager.bat` splits package names at `;`. Put the packages in a text file,
   one per line, and run `sdkmanager --package_file=packages.txt`.
+
+> **The SDK path must not contain spaces.** Android Studio's default, `%LOCALAPPDATA%\Android\Sdk`,
+> has a space in it when your Windows username does (like `C:\Users\First Last\...`). Then the C++
+> build calls the compiler by its short DOS name (`CLANG_~1.EXE`), clang no longer knows it's the
+> C++ compiler, and linking fails with hundreds of `undefined symbol: std::__ndk1::...` errors.
+> Use `C:\Android\Sdk`, and set it in Android Studio under **Settings → Languages & Frameworks →
+> Android SDK → Android SDK Location** so it doesn't download a second copy somewhere else.
 
 ### 2. Clone to a SHORT path
 
@@ -38,17 +45,39 @@ cd mobile
 npm ci                      # exact versions from package-lock.json
 npm test                    # jest; everything should pass
 npx tsc --noEmit            # type check
+npx expo prebuild --platform android   # creates android/ (it's generated, not in git)
+```
+
+Before the first native build, create `mobile/android/local.properties` so the build uses the SDK
+path above and CMake 3.31.6:
+
+```properties
+sdk.dir=C\:/Android/Sdk
+cmake.dir=C\:/Android/Sdk/cmake/3.31.6
+```
+
+CMake 3.22.1 (the default) comes with an old `ninja` that fails with "Filename longer than 260
+characters" on gesture-handler's generated files, even with Windows long paths turned on. 3.31.6
+doesn't. If you ever delete `android/`, create this file again.
+
+Then build and install:
+
+```powershell
 npm run android             # = expo run:android: builds the native app and installs it
 ```
 
-- `android/` isn't in git (it's generated). The first `npm run android` creates it, and a full first
-  native build takes about **30 minutes**. Later builds are much faster.
-- Plug a phone in (USB debugging on) or start an emulator first. `adb devices` should list it.
+- A full first native build takes about **30 minutes**. Later builds take a couple of minutes.
+- Plug a phone in (USB debugging on) or start an emulator first (Android Studio → **Device Manager**).
+  `adb devices` should list it.
+- Run only one build at a time. Two builds at once (say, one in VS Code and one in Android Studio)
+  write into the same `.cxx` folders and can fail with odd CMake errors such as
+  `CMAKE_RC_COMPILER not set`. Stop the extra one and build again.
 - After the first install, day-to-day you only need `npx expo start --dev-client`. With a phone on USB,
   also run `adb reverse tcp:8081 tcp:8081`, again after every replug. Code changes hot-reload, and only
   native changes need `npm run android` again.
-- **If a CMake error mentions the version**, add
-  `cmake.dir=C:/Users/<you>/AppData/Local/Android/Sdk/cmake/3.31.6` to `mobile/android/local.properties`.
+- **After changing the SDK location or CMake version**, delete the old C++ build caches before
+  building again: `mobile/android/app/.cxx` and every `mobile/node_modules/*/android/.cxx`. They
+  remember the old paths.
 
 ### 4. Phone tips
 
