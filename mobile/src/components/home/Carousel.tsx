@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Pressable, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { radius, useTheme } from "../../theme/brand";
@@ -26,85 +26,150 @@ export function carouselItems(places: Place[], random: () => number = Math.rando
   return items;
 }
 
+
+/** Screen x of each of `count` cards: one strip copy is `S` px, `drift` loops 0 → S, `offset` is the slide. */
+export function cardXs(count: number, S: number, drift: number, offset: number): number[] {
+  const step = CAROUSEL.cardW + CAROUSEL.gap;
+  const base = (((drift % S) + S) % S) - S + offset;
+  return Array.from({ length: count }, (_, i) => base + i * step);
+}
+
+/** Entry: hide every card that isn't fully off the left edge, so cards only ever slide in whole. */
+export function hiddenForEntry(xs: number[], cardW: number): Set<number> {
+  return new Set(xs.flatMap((x, i) => (x + cardW > 0 ? [i] : [])));
+}
+
+/** Exit: hide the cards waiting off the left edge, so none trail in behind the leaving ones. */
+export function hiddenForExit(xs: number[], cardW: number): Set<number> {
+  return new Set(xs.flatMap((x, i) => (x + cardW <= 0 ? [i] : [])));
+}
+
+/**
+ * How long until every hidden card can be shown without popping in: a card off
+ * the left edge can show now; one on screen (or to the right) waits until it
+ * has drifted past the right edge.
+ */
+export function revealAfterMs(hidden: Set<number>, xs: number[], width: number, speed: number): number {
+  let ms = 0;
+  hidden.forEach((i) => {
+    const x = xs[i];
+    if (x + CAROUSEL.cardW <= 0 || x >= width) return;
+    ms = Math.max(ms, ((width - x) / speed) * 1000);
+  });
+  return ms;
+}
+
 /**
  * Endless, rightward-drifting strip of place photos; tap one to open its place.
  * `visible` false → true plays the entry (in from the left, fast, braking with
  * an ease-out whose speed fades into the drift, so there's no jerk at the
- * hand-off); true → false plays the exit (ease-in, off to the right).
- * The strip is repeated so wrapping is seamless. All motion is native-driven.
+ * hand-off); true → false plays the exit (ease-in, off to the right), then
+ * `onExited`. Cards are cut off whole, never by a moving edge: cards that
+ * would show partly at the start of a slide are hidden until they're safely
+ * off-screen. All motion is native-driven; card positions are worked out from
+ * a clock (the native drift value isn't readable from JS).
  */
 export function Carousel({
   items,
   visible,
   opacity,
   onPick,
+  onExited,
 }: {
   items: CarouselItem[];
   visible: boolean;
   opacity?: Animated.WithAnimatedValue<number>;
   onPick: (placeId: string) => void;
+  /** The row has fully left (or was already gone when told to leave). */
+  onExited?: () => void;
 }) {
   const t = useTheme();
   const { width } = useWindowDimensions();
-  const step = CAROUSEL.cardW + CAROUSEL.gap;
+  const { cardW, cardH, gap, speed } = CAROUSEL;
+  const step = cardW + gap;
   const S = items.length * step; // one copy of the strip
   // enough copies that the viewport is always covered while wrapping
   const copies = S > 0 ? Math.max(2, Math.ceil(width / S) + 1) : 0;
+  const count = copies * items.length;
 
   const drift = useRef(new Animated.Value(0)).current; // 0 → S, looped
-  // Slides a screen-wide window (the strip drifts inside it): −width = all off
-  // to the left, 0 = in place, +width = all off to the right.
-  const offset = useRef(new Animated.Value(-width)).current;
+  const offset = useRef(new Animated.Value(-width)).current; // entry/exit slide
   const fade = useRef(new Animated.Value(1)).current; // reduce motion fades instead
   const slide = useRef<Animated.CompositeAnimation | null>(null);
   const loop = useRef<Animated.CompositeAnimation | null>(null);
+  const driftT0 = useRef(Date.now()); // when the drift last started from 0
   const off = useRef(true); // fully off-screen (never shown, or the exit finished)
+  const reveal = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef({ onExited });
+  latest.current = { onExited };
+
+  // before the first entry the strip waits off to the left; hide whatever isn't fully off
+  const [hidden, setHidden] = useState<Set<number>>(() => hiddenForEntry(cardXs(count, S || 1, 0, -width), cardW));
+  const driftNow = useCallback(() => ((Date.now() - driftT0.current) / 1000) * speed, [speed]);
 
   useEffect(() => {
     let cancelled = false;
     slide.current?.stop();
-    if (!visible && off.current) return; // already gone: nothing to do
+    if (reveal.current) clearTimeout(reveal.current);
+    if (!visible && off.current) {
+      latest.current.onExited?.();
+      return;
+    }
     AccessibilityInfo.isReduceMotionEnabled()
       .catch(() => false)
       .then((reduced) => {
         if (cancelled) return;
         if (reduced) {
           offset.setValue(0);
-          off.current = !visible;
+          setHidden(new Set());
           slide.current = Animated.timing(fade, { toValue: visible ? 1 : 0, duration: 300, useNativeDriver: true });
-          slide.current.start();
+          slide.current.start(({ finished }) => {
+            if (!finished || cancelled) return;
+            off.current = !visible;
+            if (!visible) latest.current.onExited?.();
+          });
+          if (visible) off.current = false;
           return;
         }
         fade.setValue(1);
         if (visible) {
-          // from fully off: start at the left edge; mid-exit: turn around from where it is
-          if (off.current) offset.setValue(-width);
+          if (off.current) {
+            // from fully off: restart the drift from the top of the strip (its timing
+            // is sized for a full lap; a mid-lap start would crawl), wait at the left
+            if (!loop.current && S > 0) drift.setValue(0);
+            offset.setValue(-width);
+            const d = loop.current ? driftNow() : 0;
+            setHidden(hiddenForEntry(cardXs(count, S, d, -width), cardW));
+          }
           off.current = false;
+          if (!loop.current && S > 0) {
+            driftT0.current = Date.now();
+            loop.current = Animated.loop(
+              Animated.timing(drift, { toValue: S, duration: (S / speed) * 1000, easing: Easing.linear, useNativeDriver: true }),
+            );
+            loop.current.start();
+          }
           slide.current = Animated.timing(offset, {
             toValue: 0,
             duration: CAROUSEL.entryMs,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           });
-          slide.current.start();
-          if (!loop.current && S > 0) {
-            // restart from the top of the strip: the timing is sized for a full lap, so
-            // starting mid-lap would crawl (native loops also repeat from the start value)
-            drift.setValue(0);
-            loop.current = Animated.loop(
-              Animated.timing(drift, {
-                toValue: S,
-                duration: (S / CAROUSEL.speed) * 1000,
-                easing: Easing.linear,
-                useNativeDriver: true,
-              }),
-            );
-            loop.current.start();
-          }
+          slide.current.start(({ finished }) => {
+            if (!finished || cancelled) return;
+            // show the hidden cards once each is safely off-screen
+            setHidden((h) => {
+              const wait = revealAfterMs(h, cardXs(count, S, driftNow(), 0), width, speed);
+              if (wait === 0) return new Set();
+              reveal.current = setTimeout(() => setHidden(new Set()), wait);
+              return h;
+            });
+          });
         } else {
-          // keeps drifting while it leaves; once fully off, the drift stops too
+          // the cards waiting off the left edge stay hidden; the visible ones leave whole
+          setHidden((h) => new Set([...h, ...hiddenForExit(cardXs(count, S, driftNow(), 0), cardW)]));
           slide.current = Animated.timing(offset, {
-            toValue: width,
+            toValue: width + cardW,
             duration: CAROUSEL.exitMs,
             easing: Easing.in(Easing.cubic),
             useNativeDriver: true,
@@ -112,25 +177,30 @@ export function Carousel({
           slide.current.start(({ finished }) => {
             if (!finished || cancelled) return;
             off.current = true;
-            loop.current?.stop();
+            loop.current?.stop(); // fully gone: stop drifting
             loop.current = null;
+            latest.current.onExited?.();
           });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, width, S, drift, offset, fade]);
+  }, [visible, width, S, count, cardW, speed, drift, offset, fade, driftNow]);
 
   useEffect(
     () => () => {
       slide.current?.stop();
       loop.current?.stop();
+      if (reveal.current) clearTimeout(reveal.current);
     },
     [],
   );
 
-  const stripX = useMemo(() => Animated.add(Animated.modulo(drift, Math.max(S, 1)), -S), [drift, S]);
+  const translateX = useMemo(
+    () => Animated.add(Animated.add(Animated.modulo(drift, Math.max(S, 1)), -S), offset),
+    [drift, offset, S],
+  );
 
   if (copies === 0) return null;
   const strip = Array.from({ length: copies }, (_, c) => items.map((it) => ({ ...it, key: `${c}-${it.placeId}` }))).flat();
@@ -139,37 +209,28 @@ export function Carousel({
     <Animated.View
       testID="home-carousel"
       pointerEvents={visible ? "auto" : "none"}
-      style={{
-        height: CAROUSEL.cardH,
-        overflow: "hidden",
-        opacity: opacity ? Animated.multiply(opacity, fade) : fade,
-      }}
+      style={{ height: cardH, opacity: opacity ? Animated.multiply(opacity, fade) : fade }}
     >
-      <Animated.View
-        testID="carousel-window"
-        style={{ width, height: CAROUSEL.cardH, overflow: "hidden", transform: [{ translateX: offset }] }}
-      >
-      <Animated.View style={{ flexDirection: "row", gap: CAROUSEL.gap, transform: [{ translateX: stripX }] }}>
-        {strip.map((it) => (
-          <Pressable
-            key={it.key}
-            testID="carousel-card"
-            accessibilityLabel={it.placeId}
-            onPress={() => onPick(it.placeId)}
-          >
-            <Image
-              source={it.image}
-              contentFit="cover"
-              style={{
-                width: CAROUSEL.cardW,
-                height: CAROUSEL.cardH,
-                borderRadius: radius.sm,
-                backgroundColor: t.surface,
-              }}
-            />
-          </Pressable>
-        ))}
-      </Animated.View>
+      <Animated.View testID="carousel-strip" style={{ flexDirection: "row", gap, transform: [{ translateX }] }}>
+        {strip.map((it, i) => {
+          const isHidden = hidden.has(i);
+          return (
+            <Pressable
+              key={it.key}
+              testID="carousel-card"
+              accessibilityLabel={it.placeId}
+              pointerEvents={isHidden ? "none" : "auto"}
+              style={{ opacity: isHidden ? 0 : 1 }}
+              onPress={() => onPick(it.placeId)}
+            >
+              <Image
+                source={it.image}
+                contentFit="cover"
+                style={{ width: cardW, height: cardH, borderRadius: radius.sm, backgroundColor: t.surface }}
+              />
+            </Pressable>
+          );
+        })}
       </Animated.View>
     </Animated.View>
   );

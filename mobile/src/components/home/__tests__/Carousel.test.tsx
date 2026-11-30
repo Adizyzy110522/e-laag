@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { AccessibilityInfo, Animated } from "react-native";
 import { fakeTiming, useFakeTiming } from "../../../../test/fakeTiming";
 import { places } from "../../../data/mock";
-import { Carousel, carouselItems, type CarouselItem } from "../Carousel";
+import { CAROUSEL, Carousel, cardXs, carouselItems, hiddenForEntry, hiddenForExit, revealAfterMs, type CarouselItem } from "../Carousel";
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -103,26 +103,6 @@ test("reduced motion: no drift, just a fade", async () => {
   expect(configs.some((c) => c.duration === 1400)).toBe(false);
 });
 
-const windowX = () => {
-  const s = require("react-native").StyleSheet.flatten(screen.getByTestId("carousel-window").props.style);
-  return (s.transform as { translateX: number }[])[0].translateX;
-};
-const W = require("react-native").Dimensions.get("window").width;
-
-test("before it's ever shown, the whole row is off-screen to the left", async () => {
-  await render(<Carousel items={items} visible={false} onPick={() => {}} />);
-  expect(windowX()).toBe(-W);
-});
-
-test("after the exit, the whole row is off-screen to the right", async () => {
-  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
-  await advance(2000);
-  expect(windowX()).toBe(0);
-  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
-  await advance(800);
-  expect(windowX()).toBe(W);
-});
-
 test("re-entering mid-exit turns around instead of jumping back to the left", async () => {
   const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
   await advance(2000);
@@ -130,7 +110,7 @@ test("re-entering mid-exit turns around instead of jumping back to the left", as
   await advance(300); // exit still running
   await rerender(<Carousel items={items} visible onPick={() => {}} />);
   await advance(0);
-  expect(windowX()).not.toBe(-W);
+  expect(stripTranslate()).toBeGreaterThan(-W);
 });
 
 test("the drift stops once the row has left, and restarts when it comes back", async () => {
@@ -171,4 +151,87 @@ test("coming back after leaving, the drift restarts from the beginning (full spe
   await rerender(<Carousel items={items} visible onPick={() => {}} />);
   await advance(0);
   expect(starts.at(-1)).toBe(0);
+});
+
+// ---- whole-card cutoff ----
+const W = require("react-native").Dimensions.get("window").width;
+const { cardW, gap } = CAROUSEL;
+const step = cardW + gap;
+const stripTranslate = () => {
+  const strip = screen.getByTestId("carousel-strip");
+  const s = require("react-native").StyleSheet.flatten(strip.props.style);
+  return (s.transform as { translateX: number }[])[0].translateX;
+};
+const hiddenCards = () =>
+  screen.getAllByTestId("carousel-card").filter((c) => require("react-native").StyleSheet.flatten(c.props.style)?.opacity === 0);
+
+test("cardXs: each card's screen x from the drift and the slide", () => {
+  // 3 cards, one copy = 3 steps; drift 10 → the strip starts at 10 − S
+  const S = 3 * step;
+  expect(cardXs(3, S, 10, 0)).toEqual([10 - S, 10 - S + step, 10 - S + 2 * step]);
+  expect(cardXs(3, S, S + 10, 50)[0]).toBe(10 - S + 50); // drift wraps
+});
+
+test("entry hides every card not fully off the left edge, so cards only slide in whole", () => {
+  expect(hiddenForEntry([-500, -cardW, -cardW + 1, 0, 300], cardW)).toEqual(new Set([2, 3, 4]));
+});
+
+test("exit hides the cards waiting off the left edge, so nothing trails in behind", () => {
+  expect(hiddenForExit([-500, -cardW, -cardW + 1, 0, 300], cardW)).toEqual(new Set([0, 1]));
+});
+
+test("hidden cards come back once they're safely off-screen", () => {
+  // off the left already → now; on screen at x=100 → once past the right edge
+  expect(revealAfterMs(new Set([0]), [-300, 50], W, 36)).toBe(0);
+  expect(revealAfterMs(new Set([0, 1]), [-300, 100], W, 36)).toBeCloseTo(((W - 100) / 36) * 1000);
+  expect(revealAfterMs(new Set(), [100], W, 36)).toBe(0);
+});
+
+test("before it's ever shown, no card is on screen", async () => {
+  await render(<Carousel items={items} visible={false} onPick={() => {}} />);
+  const x0 = stripTranslate();
+  const cards = screen.getAllByTestId("carousel-card");
+  cards.forEach((c, i) => {
+    const x = x0 + i * step;
+    const hidden = require("react-native").StyleSheet.flatten(c.props.style)?.opacity === 0;
+    expect(hidden || x + cardW <= 0 || x >= W).toBe(true);
+  });
+});
+
+test("exit slides far enough that the leftmost visible card fully clears the right edge", async () => {
+  const configs: Animated.TimingAnimationConfig[] = [];
+  jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => (configs.push(cfg), fakeTiming(v, cfg)));
+  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(2000);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await advance(0);
+  expect(configs.find((c) => c.duration === 700)!.toValue).toBe(W + cardW);
+});
+
+test("at the exit, the cards off the left edge are hidden; after coming back they reappear", async () => {
+  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(60_000); // entry done, hidden cards revealed
+  expect(hiddenCards()).toHaveLength(0);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await advance(0);
+  expect(hiddenCards().length).toBeGreaterThan(0);
+});
+
+test("tells its parent when it has fully left (so the next thing can come in)", async () => {
+  const onExited = jest.fn();
+  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} onExited={onExited} />);
+  await advance(2000);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} onExited={onExited} />);
+  await advance(600);
+  expect(onExited).not.toHaveBeenCalled();
+  await advance(200);
+  expect(onExited).toHaveBeenCalledTimes(1);
+});
+
+test("already gone when told to leave: reports it right away", async () => {
+  const onExited = jest.fn();
+  const { rerender } = await render(<Carousel items={items} visible={false} onPick={() => {}} onExited={onExited} />);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} onExited={onExited} />);
+  await advance(0);
+  expect(onExited).toHaveBeenCalled();
 });
