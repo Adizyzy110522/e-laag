@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { Easing, useColorScheme } from "react-native";
+import { loadThemeMode, saveThemeMode } from "./themeStorage";
 
 // ---------- Colors (Cazmire Creates guidelines) ----------
 export const palette = {
@@ -67,7 +68,17 @@ const ThemeContext = createContext<{
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
-  const [mode, setMode] = useState<ThemeMode>("system");
+  // The choice is remembered between launches: start from the saved one (read once, before the
+  // first paint, so there's no flash of the other theme) and save every change.
+  const [mode, setModeState] = useState<ThemeMode>(loadThemeMode);
+  const setMode = (m: ThemeMode) => {
+    setModeState(m);
+    try {
+      saveThemeMode(m);
+    } catch {
+      // Saving is a nice-to-have; the app still switches.
+    }
+  };
   const isDark = mode === "system" ? system === "dark" : mode === "dark";
   return createElement(
     ThemeContext.Provider,
