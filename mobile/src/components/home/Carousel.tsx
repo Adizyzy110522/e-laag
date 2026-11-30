@@ -88,6 +88,9 @@ export function Carousel({
           });
           slide.current.start();
           if (!loop.current && S > 0) {
+            // restart from the top of the strip: the timing is sized for a full lap, so
+            // starting mid-lap would crawl (native loops also repeat from the start value)
+            drift.setValue(0);
             loop.current = Animated.loop(
               Animated.timing(drift, {
                 toValue: S,

@@ -152,3 +152,23 @@ test("the drift stops once the row has left, and restarts when it comes back", a
   await advance(0);
   expect(loop).toHaveBeenCalledTimes(2);
 });
+
+test("coming back after leaving, the drift restarts from the beginning (full speed, never a crawl)", async () => {
+  // a linear 'drift' timing records the value it actually starts from
+  const starts: number[] = [];
+  let driftValue: Animated.Value | null = null;
+  jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
+    const a = fakeTiming(v, cfg);
+    if (!(cfg.easing && cfg.easing(0.5) === 0.5)) return a;
+    driftValue = v as Animated.Value;
+    return { ...a, start: (cb) => (starts.push((v as any).__getValue()), a.start(cb)) } as Animated.CompositeAnimation;
+  });
+  const { rerender } = await render(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(2000);
+  await rerender(<Carousel items={items} visible={false} onPick={() => {}} />);
+  await advance(800); // fully gone: the drift stops
+  await act(async () => driftValue!.setValue(390)); // it had stopped near the end of the strip (S = 396)
+  await rerender(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(0);
+  expect(starts.at(-1)).toBe(0);
+});
