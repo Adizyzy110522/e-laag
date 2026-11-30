@@ -27,6 +27,7 @@ import { getPlace, type Place } from "../../src/data/mock";
 import { PlaceMapModal } from "../../src/components/PlaceMapModal";
 import { ImageViewer } from "../../src/components/ImageViewer";
 import { swipeClaims, swipeTab, type PlaceTab } from "../../src/components/place/swipeTab";
+import { breakAfterHyphens } from "../../src/components/place/breakAfterHyphens";
 import { preloadMapData } from "../../src/map/preload";
 import { warmUpLocation } from "../../src/map/useUserLocation";
 import {
@@ -516,7 +517,7 @@ function DetailsList({
                     color: t.textSecondary,
                   }}
                 >
-                  {a.label}
+                  {breakAfterHyphens(a.label)}
                 </Text>
               </View>
             );

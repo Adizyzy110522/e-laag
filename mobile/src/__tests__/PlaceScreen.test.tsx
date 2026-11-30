@@ -97,3 +97,8 @@ it("switching tabs starts the new tab at the top (not where the other tab was sc
   // a fresh scroll area for the new tab, so it opens at the top
   expect(screen.getByTestId("place-scroll")).not.toBe(before);
 });
+
+it("the Air-conditioned label can wrap after its hyphen (not mid-word)", async () => {
+  await act(async () => fireEvent.press(screen.getByText("Details")));
+  expect(screen.getByText("Air-​conditioned")).toBeTruthy();
+});
