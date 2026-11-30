@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { Image } from "expo-image";
+import { StatusBar } from "expo-status-bar";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { motion, palette, radius, spacing, type, useTheme } from "../theme/brand";
@@ -39,6 +40,7 @@ export function ImageViewer({
   const fade = useRef(new Animated.Value(0)).current;
   const open = index !== null;
   const last = Math.max(images.length - 1, 0);
+  const start = index === null ? 0 : Math.min(Math.max(index, 0), last); // photo to open on
 
   // Each time the viewer opens, start at the tapped photo and fade in.
   useEffect(() => {
@@ -84,6 +86,9 @@ export function ImageViewer({
       onRequestClose={onClose}
     >
       <Animated.View style={{ flex: 1, backgroundColor: palette.carbon, opacity: fade }}>
+        {/* Light clock and battery icons over the dark gallery, even in light mode. This only
+            exists while the viewer is open, so the app's own status bar style returns on close. */}
+        <StatusBar style="light" />
         <FlatList
           ref={photos}
           testID="image-viewer-list"
@@ -92,7 +97,7 @@ export function ImageViewer({
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
-          initialScrollIndex={index === null ? 0 : Math.min(Math.max(index, 0), last)}
+          initialScrollIndex={start}
           getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
           onMomentumScrollEnd={onSettle}
           renderItem={({ item }) => (
@@ -138,6 +143,10 @@ export function ImageViewer({
         {/* Thumbnail strip: the current photo is outlined, tap one to jump to it */}
         <FlatList
           ref={thumbs}
+          testID="image-viewer-thumbs"
+          // Start the strip at the tapped photo, so its thumbnail is on screen from the first frame
+          // (scrolling later can't happen before the strip has been laid out).
+          initialScrollIndex={start}
           data={images}
           keyExtractor={(uri, i) => `t${i}-${uri}`}
           horizontal

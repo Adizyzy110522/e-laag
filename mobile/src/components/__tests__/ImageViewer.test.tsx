@@ -6,6 +6,17 @@ jest.mock("react-native-safe-area-context", () =>
   require("react-native-safe-area-context/jest/mock").default,
 );
 
+// Records which status-bar style the viewer asks for.
+const mockStatusBar = jest.fn();
+jest.mock("expo-status-bar", () => ({
+  StatusBar: (props: { style?: string }) => {
+    mockStatusBar(props);
+    return null;
+  },
+}));
+
+beforeEach(() => mockStatusBar.mockClear());
+
 const imgs = Array.from({ length: 7 }, (_, i) => `https://example.com/p${i}.jpg`);
 const W = Dimensions.get("window").width;
 
@@ -22,6 +33,16 @@ it("renders nothing visible when index is null", async () => {
   expect(screen.queryByText(/ \/ 7/)).toBeNull();
 });
 
+it("uses light status-bar icons over the dark gallery", async () => {
+  await render(<ImageViewer images={imgs} index={0} onClose={jest.fn()} />);
+  expect(mockStatusBar).toHaveBeenLastCalledWith(expect.objectContaining({ style: "light" }));
+});
+
+it("leaves the status bar alone while closed", async () => {
+  await render(<ImageViewer images={imgs} index={null} onClose={jest.fn()} />);
+  expect(mockStatusBar).not.toHaveBeenCalled();
+});
+
 it("opens at the given photo", async () => {
   await render(<ImageViewer images={imgs} index={2} onClose={jest.fn()} />);
   expect(screen.getByText("3 / 7")).toBeTruthy();
@@ -31,6 +52,11 @@ it("opens on the last photo", async () => {
   await render(<ImageViewer images={imgs} index={6} onClose={jest.fn()} />);
   expect(screen.getByText("7 / 7")).toBeTruthy();
   expect(screen.getByTestId("image-viewer-list").props.initialScrollIndex).toBe(6);
+});
+
+it("opening on the last photo starts the thumbnail strip there", async () => {
+  await render(<ImageViewer images={imgs} index={6} onClose={jest.fn()} />);
+  expect(screen.getByTestId("image-viewer-thumbs").props.initialScrollIndex).toBe(6);
 });
 
 it("shows a thumbnail for every photo", async () => {
