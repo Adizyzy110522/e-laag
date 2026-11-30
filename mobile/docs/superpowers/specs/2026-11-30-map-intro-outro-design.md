@@ -40,8 +40,9 @@ Triggered by the map's back arrow, the hardware back button or the back gesture:
 - **Going back mid-opening** stops the opening and starts the closing sequence from where it is. The HUD
   exit is skipped for any HUD parts that haven't appeared yet. *(Claude's call, accepted)*
 - **Timings:** see the table below. *(Claude's call, accepted; to be tuned on the device)*
-- **Reduce motion** (system setting): opening fades the map plus HUD in over 300 ms; closing fades to black
-  and out with no zoom. *(Claude's call)*
+- **Reduce motion** (system setting): opening shows the map at once and fades the HUD in over 300 ms (as today;
+  the real map is a SurfaceView, which cannot fade); closing fades the HUD out and fades to black and out with
+  no zoom. *(Claude's call)*
 
 | Step | Duration |
 |---|---|
