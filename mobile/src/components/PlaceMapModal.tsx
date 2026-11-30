@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Linking, Modal, Pressable, Text, View } from "react-native";
+import { Animated, Linking, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNetworkState } from "expo-network";
@@ -10,6 +10,7 @@ import {
   Marker,
   type CameraRef,
   type LngLatBounds,
+  type MapRef,
 } from "@maplibre/maplibre-react-native";
 import { fonts, palette, radius, type, useTheme, useThemeMode } from "../theme/brand";
 import {
@@ -42,7 +43,8 @@ import { HeadingArrow } from "./map/HeadingArrow";
 import { useNow } from "./map/useNow";
 import { useIntro } from "./map/useIntro";
 import { IntroScan } from "./map/IntroScan";
-import { INTRO } from "../map/intro";
+import { useOutro } from "./map/useOutro";
+import { INTRO, OUTRO } from "../map/intro";
 
 const NOTICE_MS = 3000;
 const SATELLITE_OFFLINE = "Satellite needs internet";
@@ -90,10 +92,31 @@ export function PlaceMapModal({
   // The map is declared before mapReady exists; the intro waits for its style.
   const [mapReady, setMapReady] = useState(false);
   const [negativeDrawn, setNegativeDrawn] = useState(false);
-  // The sweep starts once both the real map and its negative have drawn (max 1.5 s).
+  // The scan down starts once both the real map and its negative have drawn (max 1.5 s from opening).
   const intro = useIntro(visible, mapReady && negativeDrawn);
   const routeShown = intro.phase === "hud" || intro.phase === "done";
   const cam = useRef<CameraRef>(null);
+  const mapRef = useRef<MapRef>(null);
+  const { width } = useWindowDimensions();
+  // Closing: HUD out → zoom in toward the screen centre while fading to black → details page fades in.
+  const outro = useOutro({
+    visible,
+    hud: intro.hud,
+    hudShown: routeShown,
+    zoomIn: (ms) => {
+      mapRef.current
+        ?.getZoom()
+        .then((z) => cam.current?.zoomTo(z + OUTRO.zoomDelta, { duration: ms }))
+        .catch(() => {});
+    },
+    onDone: onClose,
+  });
+  const closing = outro.phase !== "idle";
+  const revealing = outro.phase === "reveal";
+  // The real map is a SurfaceView: it can't be clipped or faded, so while the
+  // band wipes up over the details page it waits off-screen (moved by layout,
+  // which a SurfaceView honours, not by a transform).
+  const parked = intro.phase === "wipeUp" && !closing;
   const fitted = useRef(false);
   const activeSince = useRef(Date.now());
 
@@ -204,6 +227,13 @@ export function PlaceMapModal({
   // native camera drops earlier commands) and for the intro to finish, so
   // the real map and its negative copy keep the same view during the scan.
   const introDone = intro.phase === "done";
+
+  // Going back mid-opening: freeze the opening where it is; the closing takes over.
+  const stopIntro = intro.stop;
+  useEffect(() => {
+    if (closing) stopIntro();
+  }, [closing, stopIntro]);
+
   useEffect(() => {
     if (loc.status === "ready" && mapReady && introDone && !fitted.current) {
       fitted.current = true;
@@ -243,10 +273,23 @@ export function PlaceMapModal({
   }, [intro.hud]);
 
   return (
-    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: t.background }}>
+    <Modal testID="place-map-modal" visible={visible} transparent animationType="none" statusBarTranslucent onRequestClose={outro.close}>
+      <View style={{ flex: 1 }}>
+        {!revealing && (
+        <View
+          testID="real-map"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            width,
+            left: parked ? width * 2 : 0,
+            backgroundColor: t.background,
+          }}
+        >
         {style && (
           <Map
+            ref={mapRef}
             style={{ flex: 1 }}
             mapStyle={style}
             attribution={false}
@@ -308,8 +351,11 @@ export function PlaceMapModal({
             </Marker>
           </Map>
         )}
+        </View>
+        )}
 
         {/* HUD overlay */}
+        {!revealing && (
         <View pointerEvents="box-none" testID="map-hud" style={{ position: "absolute", inset: 0 }}>
           {/* Top row: close · GPS status · Map/Satellite */}
           <Animated.View
@@ -327,7 +373,7 @@ export function PlaceMapModal({
             }}
           >
             <Pressable
-              onPress={onClose}
+              onPress={outro.close}
               hitSlop={12}
               accessibilityLabel="Close map"
               style={{
@@ -480,15 +526,23 @@ export function PlaceMapModal({
             </View>
           </Animated.View>
         </View>
+        )}
 
-        {intro.phase !== "done" && (
+        {intro.phase !== "done" && !revealing && (
           <IntroScan
+            wipe={intro.wipe}
             progress={intro.progress}
-            onSkip={intro.skip}
             negative={tilesUrl ? { tilesUrl, isDark, center: target } : null}
             onNegativeDrawn={() => setNegativeDrawn(true)}
           />
         )}
+
+        {/* Closing: fades to black over everything, then away over the details page */}
+        <Animated.View
+          testID="map-black"
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: "#000", opacity: outro.black }]}
+        />
       </View>
     </Modal>
   );

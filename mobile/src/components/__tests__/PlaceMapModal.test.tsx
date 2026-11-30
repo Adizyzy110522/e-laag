@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Linking } from "react-native";
+import { Linking, StyleSheet } from "react-native";
 import { PlaceMapModal } from "../PlaceMapModal";
 
 // --- MapLibre stand-ins: render children, expose camera calls and map props ---
-const mockCamera = { fitBounds: jest.fn(), flyTo: jest.fn() };
+const mockCamera = { fitBounds: jest.fn(), flyTo: jest.fn(), zoomTo: jest.fn() };
+const mockMapRef = { getZoom: jest.fn() };
 let mockMapProps: Record<string, unknown> = {};
 let mockNegMapProps: Record<string, unknown> | null = null;
 let mockCameraProps: Record<string, unknown> = {};
@@ -14,11 +15,12 @@ jest.mock("@maplibre/maplibre-react-native", () => {
   const Pass = ({ children }: { children?: unknown }) => children ?? null;
   const SourceCtx = React.createContext(null);
   return {
-    Map: (props: Record<string, unknown> & { children?: unknown }) => {
+    Map: React.forwardRef((props: Record<string, unknown> & { children?: unknown }, ref: unknown) => {
       if (props.testID === "intro-negative-map") mockNegMapProps = props;
       else mockMapProps = props;
+      React.useImperativeHandle(ref, () => mockMapRef);
       return props.children;
-    },
+    }),
     Camera: React.forwardRef((p: Record<string, unknown>, ref: unknown) => {
       if (p.maxBounds) mockCameraProps = p; // the real map's camera (the intro's negative copy has none)
       React.useImperativeHandle(ref, () => mockCamera);
@@ -79,9 +81,17 @@ const place = { name: "Test Falls", location: { lat: 10.35, lng: 124.79 } };
 const flush = () => act(async () => {});
 const finishStyle = () =>
   act(async () => (mockMapProps.onDidFinishLoadingStyle as () => void)());
+const advance = (ms: number) =>
+  act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+// The intro can't be skipped: let it play out (wipe up, at most 1.5 s wait, scan, HUD).
+const finishIntro = () => advance(4000);
 
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
+  mockMapRef.getZoom.mockResolvedValue(15);
   mockMapProps = {};
   mockNegMapProps = null;
   mockCameraProps = {};
@@ -99,7 +109,7 @@ test("first fix waits for the map style and the intro before framing both pins",
   expect(mockCamera.fitBounds).not.toHaveBeenCalled();
   await finishStyle();
   expect(mockCamera.fitBounds).not.toHaveBeenCalled(); // the negative copy must keep the same view
-  await fireEvent.press(screen.getByTestId("intro-scan"));
+  await finishIntro();
   expect(mockCamera.fitBounds).toHaveBeenCalledTimes(1);
   expect(mockCamera.fitBounds.mock.calls[0][0]).toEqual([124.75, 10.35, 124.79, 10.37]);
 });
@@ -109,7 +119,7 @@ test("at the place: zooms to street level instead of fitting a zero-size box", a
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   await finishStyle();
-  await fireEvent.press(screen.getByTestId("intro-scan"));
+  await finishIntro();
   expect(mockCamera.fitBounds).not.toHaveBeenCalled();
   expect(mockCamera.flyTo).toHaveBeenCalledWith(
     expect.objectContaining({ center: [124.79, 10.35], zoom: 17 }),
@@ -261,12 +271,92 @@ test("card says when the place has no road connection (e.g. an island)", async (
   expect(screen.getByText("4.9 km · No road connection · straight line")).toBeTruthy();
 });
 
-test("tap skips the intro and leaves the HUD", async () => {
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+test("opens without a slide, over the details page", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  const modal = screen.getByTestId("place-map-modal");
+  expect(modal.props.transparent).toBe(true);
+  expect(modal.props.animationType).toBe("none");
+});
+
+test("the intro plays out on its own and leaves the HUD", async () => {
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
-  await fireEvent.press(screen.getByTestId("intro-scan"));
+  await finishIntro();
   expect(screen.queryByTestId("intro-scan")).toBeNull();
   expect(screen.getByTestId("map-hud")).toBeTruthy();
+});
+
+test("the real map is parked off-screen during the wipe up, in place after", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  const left = () => StyleSheet.flatten(screen.getByTestId("real-map").props.style).left;
+  expect(left()).toBeGreaterThan(0);
+  await finishStyle();
+  await advance(900);
+  expect(left()).toBe(0);
+});
+
+test("back arrow: HUD out, zoom in, black, then onClose", async () => {
+  const onClose = jest.fn();
+  await render(<PlaceMapModal visible onClose={onClose} place={place} />);
+  await flush();
+  await finishStyle();
+  await finishIntro();
+  await fireEvent.press(screen.getByLabelText("Close map"));
+  await flush();
+  expect(onClose).not.toHaveBeenCalled();
+  await advance(300);
+  await flush();
+  expect(mockCamera.zoomTo).toHaveBeenCalledWith(15.8, { duration: 700 });
+  await advance(1100);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("hardware back runs the same close", async () => {
+  const onClose = jest.fn();
+  await render(<PlaceMapModal visible onClose={onClose} place={place} />);
+  await flush();
+  await finishIntro();
+  await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
+  await advance(1400);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("back mid-intro stops the intro and closes", async () => {
+  const onClose = jest.fn();
+  await render(<PlaceMapModal visible onClose={onClose} place={place} />);
+  await flush();
+  await advance(400);
+  await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
+  await advance(1100);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("closing still finishes if getZoom fails", async () => {
+  mockMapRef.getZoom.mockRejectedValue(new Error("not ready"));
+  const onClose = jest.fn();
+  await render(<PlaceMapModal visible onClose={onClose} place={place} />);
+  await flush();
+  await finishIntro();
+  await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
+  await advance(1400);
+  expect(mockCamera.zoomTo).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("at reveal only the black overlay remains", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  await finishIntro();
+  await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
+  await advance(1000);
+  expect(screen.queryByTestId("real-map")).toBeNull();
+  expect(screen.queryByTestId("map-hud")).toBeNull();
+  expect(screen.getByTestId("map-black")).toBeTruthy();
 });
 
 test("neon road layer is on during the intro", async () => {
@@ -274,7 +364,7 @@ test("neon road layer is on during the intro", async () => {
   await flush();
   const neon = mockLayers.filter((l) => l.id === "roads-neon").at(-1);
   expect(neon?.paint?.["line-opacity"]).toBe(1);
-  await fireEvent.press(screen.getByTestId("intro-scan"));
+  await finishIntro();
   const after = mockLayers.filter((l) => l.id === "roads-neon").at(-1);
   expect(after?.paint?.["line-opacity"]).toBe(0);
 });
@@ -328,7 +418,7 @@ describe("GPS tooltip", () => {
     try {
       mockLoc = good();
       await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
-      await fireEvent.press(screen.getByTestId("intro-scan"));
+      await finishIntro();
       expect(screen.getByText("Nadetect na ka, dawg")).toBeTruthy();
       await act(async () => {
         jest.advanceTimersByTime(3100); // shown for 3 s...
@@ -345,7 +435,7 @@ describe("GPS tooltip", () => {
   test("signal turns weak: 'move somewhere open'", async () => {
     mockLoc = good();
     const ui = await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
-    await fireEvent.press(screen.getByTestId("intro-scan"));
+    await finishIntro();
     mockLoc = weak();
     await ui.rerender(<PlaceMapModal visible onClose={() => {}} place={place} />);
     expect(screen.getByText("Balhin ug laing lugar nga hawan bai")).toBeTruthy();
@@ -358,7 +448,7 @@ test("intro: a negative copy of the map sits under the scan, centred where the r
   expect(mockNegMapProps).not.toBeNull();
   expect(mockNegMapProps!.androidView).toBe("texture");
   expect(mockCameraProps.initialViewState).toEqual({ center: [124.79, 10.35], zoom: 15 });
-  await fireEvent.press(screen.getByTestId("intro-scan"));
+  await finishIntro();
   expect(screen.queryByTestId("intro-negative-map")).toBeNull();
 });
 
