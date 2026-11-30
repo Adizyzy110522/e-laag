@@ -336,6 +336,15 @@ test("back mid-intro stops the intro and closes", async () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+test("back mid wipe-up keeps the real map parked (it never pops in over the details page)", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  await advance(400);
+  await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
+  await advance(500);
+  expect(StyleSheet.flatten(screen.getByTestId("real-map").props.style).left).toBeGreaterThan(0);
+});
+
 test("closing still finishes if getZoom fails", async () => {
   mockMapRef.getZoom.mockRejectedValue(new Error("not ready"));
   const onClose = jest.fn();

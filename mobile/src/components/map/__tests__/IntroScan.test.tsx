@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { Animated, Dimensions, StyleSheet } from "react-native";
 import { IntroScan } from "../IntroScan";
 import { negativeColors } from "../../../map/style";
@@ -95,11 +95,19 @@ test("until drawn, the area below the band is the inverted land colour", async (
 });
 
 test("a cover hides the negative map until it has drawn, then fades away (no blink)", async () => {
-  await scan(0.5, 0);
-  expect(screen.getByTestId("intro-cover")).toBeTruthy();
-  await act(async () => mockNegProps.onDidFinishRenderingMapFully());
-  expect(screen.getByTestId("intro-cover")).toBeTruthy(); // still there, fading
-  await waitFor(() => expect(screen.queryByTestId("intro-cover")).toBeNull());
+  jest.useFakeTimers(); // deterministic: real timers let the 300 ms fade finish early on a slow run
+  try {
+    await scan(0.5, 0);
+    expect(screen.getByTestId("intro-cover")).toBeTruthy();
+    await act(async () => mockNegProps.onDidFinishRenderingMapFully());
+    expect(screen.getByTestId("intro-cover")).toBeTruthy(); // not dropped at once: it fades
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(screen.queryByTestId("intro-cover")).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("it can't be tapped", async () => {

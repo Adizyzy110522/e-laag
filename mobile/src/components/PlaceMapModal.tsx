@@ -116,7 +116,7 @@ export function PlaceMapModal({
   // The real map is a SurfaceView: it can't be clipped or faded, so while the
   // band wipes up over the details page it waits off-screen (moved by layout,
   // which a SurfaceView honours, not by a transform).
-  const parked = intro.phase === "wipeUp" && !closing;
+  const parked = intro.phase === "wipeUp";
   const fitted = useRef(false);
   const activeSince = useRef(Date.now());
 
