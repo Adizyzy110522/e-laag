@@ -51,10 +51,13 @@ export function useOutro(opts: {
     closing.current = true;
     const at = (ms: number, fn: () => void) =>
       timers.current.push(setTimeout(() => live.current && fn(), ms));
-    const run = (v: Animated.Value, toValue: number, duration: number) => {
+    // `then` runs only when the fade really finished (not stopped): a busy UI
+    // thread (maps tearing down) can start the native clock late, so a JS timer
+    // could reveal or close while the screen isn't black/clear yet.
+    const run = (v: Animated.Value, toValue: number, duration: number, then?: () => void) => {
       const a = Animated.timing(v, { toValue, duration, easing: Easing.inOut(Easing.cubic), useNativeDriver: true });
       anims.current.push(a);
-      a.start();
+      a.start(({ finished }) => finished && live.current && then?.());
     };
 
     AccessibilityInfo.isReduceMotionEnabled()
@@ -64,12 +67,16 @@ export function useOutro(opts: {
         const { hud, hudShown } = latest.current;
         const fade = () => {
           setPhase("fade");
-          if (!reduced) latest.current.zoomIn(OUTRO.fadeMs);
-          run(black, 1, OUTRO.fadeMs);
-          at(OUTRO.fadeMs, () => {
+          if (!reduced) {
+            try {
+              latest.current.zoomIn(OUTRO.fadeMs);
+            } catch {
+              // no zoom this time; the fade must still run
+            }
+          }
+          run(black, 1, OUTRO.fadeMs, () => {
             setPhase("reveal");
-            run(black, 0, OUTRO.revealMs);
-            at(OUTRO.revealMs, () => latest.current.onDone());
+            run(black, 0, OUTRO.revealMs, () => latest.current.onDone());
           });
         };
         if (reduced) {

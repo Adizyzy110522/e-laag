@@ -1,3 +1,4 @@
+import { fakeTiming, useFakeTiming } from "../../../../test/fakeTiming";
 import { act, renderHook } from "@testing-library/react-native";
 import { AccessibilityInfo, Animated } from "react-native";
 import { useOutro } from "../useOutro";
@@ -5,6 +6,7 @@ import { useOutro } from "../useOutro";
 beforeEach(() => {
   jest.useFakeTimers();
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
+  useFakeTiming();
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -67,6 +69,35 @@ test("repeated close is ignored", async () => {
   await advance(2000);
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(zoomIn).toHaveBeenCalledTimes(1);
+});
+
+test("a zoomIn that throws doesn't lock the closing", async () => {
+  const { hook, zoomIn, onDone } = setup();
+  zoomIn.mockImplementation(() => {
+    throw new Error("boom");
+  });
+  const { result } = await hook;
+  await act(async () => result.current.close());
+  await advance(2000);
+  expect(onDone).toHaveBeenCalledTimes(1);
+});
+
+test("reveal and onDone wait for the fades to actually finish (a stalled UI thread can't cut them short)", async () => {
+  const realTiming = fakeTiming;
+  let stall = true;
+  jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
+    const a = realTiming(v, cfg);
+    if (cfg.toValue !== 1 || cfg.duration !== 700) return a;
+    // the fade to black: its native clock hasn't started yet, so it won't finish on time
+    return { ...a, start: (cb?: Parameters<Animated.CompositeAnimation["start"]>[0]) => a.start((r) => !stall && cb?.(r)) };
+  });
+  const { hook, onDone } = setup({ hudShown: false });
+  const { result } = await hook;
+  await act(async () => result.current.close());
+  await advance(1500);
+  expect(result.current.phase).toBe("fade");
+  expect(onDone).not.toHaveBeenCalled();
+  stall = false;
 });
 
 test("reduced motion: no zoom", async () => {

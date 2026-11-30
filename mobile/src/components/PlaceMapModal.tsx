@@ -104,9 +104,9 @@ export function PlaceMapModal({
     hud: intro.hud,
     hudShown: routeShown,
     zoomIn: (ms) => {
-      mapRef.current
-        ?.getZoom()
-        .then((z) => cam.current?.zoomTo(z + OUTRO.zoomDelta, { duration: ms }))
+      Promise.resolve()
+        .then(() => mapRef.current?.getZoom()) // a synchronous throw (no native handle yet) lands in .catch
+        .then((z) => z !== undefined && cam.current?.zoomTo(z + OUTRO.zoomDelta, { duration: ms }))
         .catch(() => {});
     },
     onDone: onClose,
@@ -356,7 +356,11 @@ export function PlaceMapModal({
 
         {/* HUD overlay */}
         {!revealing && (
-        <View pointerEvents="box-none" testID="map-hud" style={{ position: "absolute", inset: 0 }}>
+        <View
+          pointerEvents={routeShown && !closing ? "box-none" : "none"}
+          testID="map-hud"
+          style={{ position: "absolute", inset: 0 }}
+        >
           {/* Top row: close · GPS status · Map/Satellite */}
           <Animated.View
             pointerEvents="box-none"
@@ -540,7 +544,7 @@ export function PlaceMapModal({
         {/* Closing: fades to black over everything, then away over the details page */}
         <Animated.View
           testID="map-black"
-          pointerEvents="none"
+          pointerEvents={closing ? "auto" : "none"} // while closing, no pan or pinch fights the zoom
           style={[StyleSheet.absoluteFill, { backgroundColor: "#000", opacity: outro.black }]}
         />
       </View>

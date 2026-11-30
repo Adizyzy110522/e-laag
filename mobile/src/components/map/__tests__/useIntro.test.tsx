@@ -1,3 +1,4 @@
+import { fakeTiming, useFakeTiming } from "../../../../test/fakeTiming";
 import { act, renderHook } from "@testing-library/react-native";
 import { AccessibilityInfo, Animated } from "react-native";
 import { useIntro } from "../useIntro";
@@ -5,6 +6,7 @@ import { useIntro } from "../useIntro";
 beforeEach(() => {
   jest.useFakeTimers();
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(false);
+  useFakeTiming();
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -53,7 +55,7 @@ test("...but never past 1.5 s after opening", async () => {
 
 test("wipe and scan ease in and out (no linear start or stop)", async () => {
   const configs: { easing?: (t: number) => number; duration?: number }[] = [];
-  const realTiming = Animated.timing;
+  const realTiming = fakeTiming;
   jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
     configs.push(cfg);
     return realTiming(v, cfg);
@@ -65,6 +67,19 @@ test("wipe and scan ease in and out (no linear start or stop)", async () => {
     expect(c.easing!(0.1)).toBeLessThan(0.05);
     expect(c.easing!(0.9)).toBeGreaterThan(0.95);
   }
+});
+
+test("leaves the wipe up only once the wipe has actually finished (the real map can't unpark early)", async () => {
+  const realTiming = fakeTiming;
+  jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
+    const a = realTiming(v, cfg);
+    if (cfg.duration !== 900) return a;
+    // a stalled UI thread: the wipe's native clock hasn't run, so it never reports finished
+    return { ...a, start: () => a.start() };
+  });
+  const { result } = await renderHook(() => useIntro(true, true));
+  await advance(2000);
+  expect(result.current.phase).toBe("wipeUp");
 });
 
 test("stop freezes the intro", async () => {
@@ -102,7 +117,7 @@ test("not visible stays idle", async () => {
 
 test("unmount mid-intro stops the animation and clears pending timers", async () => {
   const stops: jest.Mock[] = [];
-  const realTiming = Animated.timing;
+  const realTiming = fakeTiming;
   jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
     const a = realTiming(v, cfg);
     const stop = jest.fn(a.stop.bind(a));

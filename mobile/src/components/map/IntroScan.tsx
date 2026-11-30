@@ -23,7 +23,8 @@ export type NegativeMap = { tilesUrl: string; isDark: boolean; center: LngLat };
  * is that line, clamped to the screen (inner view moved back up so the map
  * itself stays put). It renders into a TextureView, which, unlike the default
  * SurfaceView, can be clipped and moved. Until it has drawn (or with no tile
- * URL yet), the box shows the inverted land colour instead. Not tappable.
+ * URL yet), the box shows the inverted land colour instead. It absorbs touches
+ * (so the map below can't be dragged) but has no tap action.
  */
 export function IntroScan({
   wipe,
@@ -59,7 +60,8 @@ export function IntroScan({
   const land = negativeColors(negative?.isDark ?? isDark).land;
 
   return (
-    <View testID="intro-scan" pointerEvents="none" style={StyleSheet.absoluteFill}>
+    // Absorbs touches (no handler, so no skip): the map underneath can't be dragged mid-scan.
+    <View testID="intro-scan" pointerEvents="auto" style={StyleSheet.absoluteFill}>
       {/* below the band: the negative map (or its land colour until drawn) */}
       <Animated.View
         testID="intro-negative"

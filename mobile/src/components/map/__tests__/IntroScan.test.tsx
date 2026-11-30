@@ -110,9 +110,9 @@ test("a cover hides the negative map until it has drawn, then fades away (no bli
   }
 });
 
-test("it can't be tapped", async () => {
+test("it absorbs touches (the map below can't be dragged mid-scan) but doesn't skip", async () => {
   await scan(0.5, 0);
-  expect(screen.getByTestId("intro-scan").props.pointerEvents).toBe("none");
+  expect(screen.getByTestId("intro-scan").props.pointerEvents).toBe("auto");
   expect(screen.getByTestId("intro-scan").props.onPress).toBeUndefined();
 });
 

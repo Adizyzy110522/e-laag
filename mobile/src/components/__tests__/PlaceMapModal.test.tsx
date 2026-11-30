@@ -1,3 +1,4 @@
+import { useFakeTiming } from "../../../test/fakeTiming";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Linking, StyleSheet } from "react-native";
 import { PlaceMapModal } from "../PlaceMapModal";
@@ -91,6 +92,7 @@ const finishIntro = () => advance(4000);
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
+  useFakeTiming();
   mockMapRef.getZoom.mockResolvedValue(15);
   mockMapProps = {};
   mockNegMapProps = null;
@@ -132,6 +134,7 @@ test("denied but can ask again: Try again retries", async () => {
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   expect(screen.getByText("Turn on location to see how far you are")).toBeTruthy();
+  await finishIntro(); // the HUD (and its card) only takes taps once the intro is over
   await fireEvent.press(screen.getByText("Try again"));
   expect(mockLoc.retry).toHaveBeenCalledTimes(1);
 });
@@ -142,6 +145,7 @@ test("permanently denied: button opens system settings", async () => {
   await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
   await flush();
   expect(screen.queryByText("Try again")).toBeNull();
+  await finishIntro();
   await fireEvent.press(screen.getByText("Open settings"));
   expect(openSettings).toHaveBeenCalledTimes(1);
 });
@@ -343,6 +347,41 @@ test("back mid wipe-up keeps the real map parked (it never pops in over the deta
   await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
   await advance(500);
   expect(StyleSheet.flatten(screen.getByTestId("real-map").props.style).left).toBeGreaterThan(0);
+});
+
+test("the hidden HUD can't be tapped until the intro is over, nor while closing", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  await advance(400);
+  expect(screen.getByTestId("map-hud").props.pointerEvents).toBe("none");
+  await finishIntro();
+  expect(screen.getByTestId("map-hud").props.pointerEvents).toBe("box-none");
+  await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
+  await flush();
+  expect(screen.getByTestId("map-hud").props.pointerEvents).toBe("none");
+});
+
+test("while closing, touches can't reach the map (no pan or pinch fighting the zoom)", async () => {
+  await render(<PlaceMapModal visible onClose={() => {}} place={place} />);
+  await flush();
+  await finishIntro();
+  expect(screen.getByTestId("map-black").props.pointerEvents).toBe("none");
+  await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
+  await flush();
+  expect(screen.getByTestId("map-black").props.pointerEvents).toBe("auto");
+});
+
+test("closing still finishes if getZoom throws right away", async () => {
+  mockMapRef.getZoom.mockImplementation(() => {
+    throw new Error("no native handle");
+  });
+  const onClose = jest.fn();
+  await render(<PlaceMapModal visible onClose={onClose} place={place} />);
+  await flush();
+  await finishIntro();
+  await act(async () => screen.getByTestId("place-map-modal").props.onRequestClose());
+  await advance(1400);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 test("closing still finishes if getZoom fails", async () => {

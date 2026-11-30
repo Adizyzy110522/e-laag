@@ -43,9 +43,12 @@ export function useIntro(visible: boolean, ready = true) {
 
     let cancelled = false;
     const at = (ms: number, fn: () => void) => timers.current.push(setTimeout(fn, ms));
-    const run = (a: Animated.CompositeAnimation) => {
+    // `then` runs only when the animation really finished (not stopped): the
+    // native clock starts on the first UI frame, which a busy phone can delay
+    // past any JS timer.
+    const run = (a: Animated.CompositeAnimation, then?: () => void) => {
       anims.current.push(a);
-      a.start();
+      a.start(({ finished }) => finished && !cancelled && then?.());
     };
     const timing = (v: Animated.Value, duration: number, easing = Easing.inOut(Easing.cubic)) =>
       Animated.timing(v, { toValue: 1, duration, easing, useNativeDriver: true });
@@ -64,8 +67,6 @@ export function useIntro(visible: boolean, ready = true) {
           return;
         }
         const openedAt = Date.now();
-        run(timing(wipe, INTRO.wipeUpMs, SWEEP_EASE));
-
         let begun = false;
         const scan = () => {
           if (begun || cancelled) return;
@@ -81,7 +82,9 @@ export function useIntro(visible: boolean, ready = true) {
           at(INTRO.scanMs + INTRO.hudMs, () => setPhase("done"));
         };
 
-        at(INTRO.wipeUpMs, () => {
+        // Leave "wipeUp" (which unparks the real map) only once the inverted
+        // map really covers the screen.
+        run(timing(wipe, INTRO.wipeUpMs, SWEEP_EASE), () => {
           if (readyNow.current) return scan();
           setPhase("filled");
           begin.current = scan; // the map reporting ready starts it...
