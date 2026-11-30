@@ -16,44 +16,42 @@ const advance = (ms: number) =>
     jest.advanceTimersByTime(ms);
   });
 
-test("runs cover → scan → hud → done (map already ready)", async () => {
-  const phases: string[] = [];
-  const { result } = await renderHook(() => {
-    const r = useIntro(true, true);
-    phases.push(r.phase);
-    return r;
-  });
-  expect(phases[0]).toBe("cover");
+test("runs wipeUp → filled → scan → hud → done (map already ready)", async () => {
+  const { result } = await renderHook(() => useIntro(true, true));
   await advance(0);
-  expect(result.current.phase).toBe("scan");
+  expect(result.current.phase).toBe("wipeUp");
   expect(result.current.neonOn).toBe(true);
-  await advance(1600);
+  await advance(900);
+  expect(result.current.phase).toBe("scan");
+  await advance(1200);
   expect(result.current.phase).toBe("hud");
   expect(result.current.neonOn).toBe(false);
   await advance(700);
   expect(result.current.phase).toBe("done");
 });
 
-test("the sweep waits for the map to be ready", async () => {
+test("holds at filled until the map is ready", async () => {
   const { result, rerender } = await renderHook(({ ready }: { ready: boolean }) => useIntro(true, ready), {
     initialProps: { ready: false },
   });
-  await advance(1000);
-  expect(result.current.phase).toBe("cover");
+  await advance(900);
+  expect(result.current.phase).toBe("filled");
+  await advance(500);
+  expect(result.current.phase).toBe("filled");
   await rerender({ ready: true });
   await advance(0);
   expect(result.current.phase).toBe("scan");
 });
 
-test("...but never more than 1.5 s", async () => {
+test("...but never past 1.5 s after opening", async () => {
   const { result } = await renderHook(() => useIntro(true, false));
   await advance(1400);
-  expect(result.current.phase).toBe("cover");
-  await advance(150);
+  expect(result.current.phase).toBe("filled");
+  await advance(100);
   expect(result.current.phase).toBe("scan");
 });
 
-test("the sweep eases in and out (no linear start or stop)", async () => {
+test("wipe and scan ease in and out (no linear start or stop)", async () => {
   const configs: { easing?: (t: number) => number; duration?: number }[] = [];
   const realTiming = Animated.timing;
   jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
@@ -61,13 +59,24 @@ test("the sweep eases in and out (no linear start or stop)", async () => {
     return realTiming(v, cfg);
   });
   await renderHook(() => useIntro(true, true));
-  await advance(0);
-  const scan = configs.find((c) => c.duration === 1600)!;
-  expect(scan.easing!(0.1)).toBeLessThan(0.05);
-  expect(scan.easing!(0.9)).toBeGreaterThan(0.95);
+  await advance(900);
+  for (const ms of [900, 1200]) {
+    const c = configs.find((x) => x.duration === ms)!;
+    expect(c.easing!(0.1)).toBeLessThan(0.05);
+    expect(c.easing!(0.9)).toBeGreaterThan(0.95);
+  }
 });
 
-test("reduced motion skips the scan", async () => {
+test("stop freezes the intro", async () => {
+  const { result } = await renderHook(() => useIntro(true, true));
+  await advance(500);
+  expect(result.current.phase).toBe("wipeUp");
+  await act(async () => result.current.stop());
+  await advance(5000);
+  expect(result.current.phase).toBe("wipeUp");
+});
+
+test("reduced motion skips the wipe and the scan", async () => {
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValue(true);
   const phases: string[] = [];
   const { result } = await renderHook(() => {
@@ -75,27 +84,23 @@ test("reduced motion skips the scan", async () => {
     phases.push(r.phase);
     return r;
   });
-  await advance(3000);
+  await advance(0);
+  expect(result.current.phase).toBe("hud");
+  await advance(300);
+  expect(result.current.phase).toBe("done");
+  expect(phases.slice(1)).not.toContain("wipeUp");
   expect(phases).not.toContain("scan");
-  expect(result.current.phase).toBe("done");
-});
-
-test("skip ends the intro immediately", async () => {
-  const { result } = await renderHook(() => useIntro(true, true));
-  await advance(500);
-  expect(result.current.phase).toBe("scan");
-  await act(async () => result.current.skip());
-  expect(result.current.phase).toBe("done");
-  expect(result.current.neonOn).toBe(false);
 });
 
 test("not visible stays idle", async () => {
+  const timing = jest.spyOn(Animated, "timing");
   const { result } = await renderHook(() => useIntro(false));
   await advance(3000);
-  expect(result.current.phase).toBe("cover");
+  expect(result.current.phase).toBe("wipeUp");
+  expect(timing).not.toHaveBeenCalled();
 });
 
-test("unmount mid-intro stops the scan animation and clears pending timers", async () => {
+test("unmount mid-intro stops the animation and clears pending timers", async () => {
   const stops: jest.Mock[] = [];
   const realTiming = Animated.timing;
   jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
@@ -105,12 +110,12 @@ test("unmount mid-intro stops the scan animation and clears pending timers", asy
     return { ...a, start: a.start.bind(a), stop };
   });
   const { unmount } = await renderHook(() => useIntro(true, true));
-  await advance(500); // mid-scan: scan running, "hud" and "done" timers pending
+  await advance(500); // mid wipe-up: wipe running, "filled" timer pending
   expect(stops).toHaveLength(1);
   const clear = jest.spyOn(globalThis, "clearTimeout");
   await unmount();
   expect(stops[0]).toHaveBeenCalled();
-  expect(clear.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(clear.mock.calls.length).toBeGreaterThanOrEqual(1);
 });
 
 test("reopening replays the intro", async () => {
@@ -120,8 +125,10 @@ test("reopening replays the intro", async () => {
   await advance(3000);
   expect(result.current.phase).toBe("done");
   await rerender({ v: false });
-  expect(result.current.phase).toBe("cover");
+  expect(result.current.phase).toBe("wipeUp");
   await rerender({ v: true });
   await advance(0);
+  expect(result.current.phase).toBe("wipeUp");
+  await advance(900);
   expect(result.current.phase).toBe("scan");
 });

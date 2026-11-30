@@ -2,27 +2,29 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing } from "react-native";
 import { INTRO, type IntroPhase } from "../../map/intro";
 
-const REDUCED_HUD_MS = 300;
 // Glide: gentle start, long soft landing (no linear start or stop).
 const SWEEP_EASE = Easing.bezier(0.45, 0, 0.25, 1);
 
 /**
- * Drives the map intro each time it opens: cover (until the map is `ready`,
- * at most 1.5 s) → scan (top to bottom) → HUD entrance → done. Tap-to-skip
- * via `skip()`; "reduce motion" skips the scan and just fades the HUD in.
+ * Drives the map's opening each time it opens:
+ * wipeUp (red band rises, inverted map below it) → filled (waits for the real
+ * map, at most 1.5 s from opening) → scan (band glides down, real map above
+ * it) → hud → done. `stop()` freezes it where it is (used when closing
+ * mid-opening). "Reduce motion" skips the wipe and scan and fades the HUD in.
  */
 export function useIntro(visible: boolean, ready = true) {
-  const progress = useRef(new Animated.Value(0)).current; // scan line 0 (top) → 1 (bottom)
+  const wipe = useRef(new Animated.Value(0)).current; // band rising: 0 (bottom) → 1 (off the top)
+  const progress = useRef(new Animated.Value(0)).current; // band descending: 0 (top) → 1 (off the bottom)
   const hud = useRef(new Animated.Value(0)).current; // HUD entrance 0 → 1
-  const [phase, setPhase] = useState<IntroPhase>("cover");
+  const [phase, setPhase] = useState<IntroPhase>("wipeUp");
   const [neonOn, setNeonOn] = useState(true);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const anims = useRef<Animated.CompositeAnimation[]>([]);
-  const begin = useRef<(() => void) | null>(null); // starts the sweep (once) while waiting
+  const begin = useRef<(() => void) | null>(null); // starts the scan (once) while waiting at "filled"
   const readyNow = useRef(ready);
   readyNow.current = ready;
 
-  const stopAll = useCallback(() => {
+  const stop = useCallback(() => {
     begin.current = null;
     timers.current.forEach(clearTimeout);
     timers.current = [];
@@ -30,19 +32,12 @@ export function useIntro(visible: boolean, ready = true) {
     anims.current = [];
   }, []);
 
-  const skip = useCallback(() => {
-    stopAll();
-    progress.setValue(1);
-    hud.setValue(1);
-    setNeonOn(false);
-    setPhase("done");
-  }, [stopAll, progress, hud]);
-
   useEffect(() => {
-    stopAll();
+    stop();
+    wipe.setValue(0);
     progress.setValue(0);
     hud.setValue(0);
-    setPhase("cover");
+    setPhase("wipeUp");
     setNeonOn(true);
     if (!visible) return;
 
@@ -60,15 +55,19 @@ export function useIntro(visible: boolean, ready = true) {
       .then((reduced) => {
         if (cancelled) return;
         if (reduced) {
+          wipe.setValue(1);
           progress.setValue(1);
           setNeonOn(false);
           setPhase("hud");
-          run(timing(hud, REDUCED_HUD_MS));
-          at(REDUCED_HUD_MS, () => setPhase("done"));
+          run(timing(hud, INTRO.reducedHudMs));
+          at(INTRO.reducedHudMs, () => setPhase("done"));
           return;
         }
+        const openedAt = Date.now();
+        run(timing(wipe, INTRO.wipeUpMs, SWEEP_EASE));
+
         let begun = false;
-        const start = () => {
+        const scan = () => {
           if (begun || cancelled) return;
           begun = true;
           begin.current = null;
@@ -81,22 +80,26 @@ export function useIntro(visible: boolean, ready = true) {
           });
           at(INTRO.scanMs + INTRO.hudMs, () => setPhase("done"));
         };
-        if (readyNow.current) return start();
-        begin.current = start; // the map reporting ready starts it...
-        at(INTRO.readyCapMs, start); // ...or this, whichever comes first
+
+        at(INTRO.wipeUpMs, () => {
+          if (readyNow.current) return scan();
+          setPhase("filled");
+          begin.current = scan; // the map reporting ready starts it...
+          at(Math.max(0, INTRO.readyCapMs - (Date.now() - openedAt)), scan); // ...or the cap
+        });
       });
 
     return () => {
       cancelled = true;
-      stopAll();
+      stop();
     };
-  }, [visible, stopAll, progress, hud]);
+  }, [visible, stop, wipe, progress, hud]);
 
   useEffect(() => {
     if (ready) begin.current?.();
   }, [ready]);
 
-  useEffect(() => stopAll, [stopAll]);
+  useEffect(() => stop, [stop]);
 
-  return { progress, hud, phase, neonOn, skip };
+  return { wipe, progress, hud, phase, neonOn, stop };
 }
