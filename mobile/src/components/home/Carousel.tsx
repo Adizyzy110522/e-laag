@@ -124,6 +124,7 @@ export function Carousel({
   const dragging = useRef(false);
   const drifting = useRef(false); // the drift loop is running (the clock applies)
   const leaving = useRef(false); // from an exit's start until the next entry
+  const entering = useRef(false); // the entry slide is running (positions aren't the drift's yet)
   const reducedRef = useRef(false);
   const stoppedGlide = useRef(false); // this touch only stopped a glide: no tap
   const visibleRef = useRef(visible);
@@ -171,7 +172,9 @@ export function Carousel({
   const scheduleReveal = useCallback(() => {
     if (reveal.current) clearTimeout(reveal.current);
     reveal.current = null;
-    if (dragging.current || glide.current || touching.current || pendingReads.current > 0 || leaving.current) return;
+    // Not during the entry slide either: the strip is still braking in from the left, so a card
+    // timed as if it were already in place would pop in at the right edge mid-slide.
+    if (dragging.current || glide.current || touching.current || pendingReads.current > 0 || leaving.current || entering.current) return;
     setHidden((h) => {
       if (h.size === 0) return h;
       const wait = revealAfterMs(h, cardXs(count, S, posNow() + driftNow(), 0), width, speed);
@@ -327,6 +330,7 @@ export function Carousel({
         if (visible) {
           leaving.current = false;
           const begin = () => {
+          entering.current = true;
           startDrift(); // waits for pending reads; skipped under a finger or a glide
           slide.current = Animated.timing(offset, {
             toValue: 0,
@@ -335,8 +339,9 @@ export function Carousel({
             useNativeDriver: true,
           });
           slide.current.start(({ finished }) => {
+            entering.current = false;
             if (!finished || cancelled) return;
-            scheduleReveal();
+            scheduleReveal(); // landed: now the waiting cards can be timed from the drift alone
           });
           };
           if (!off.current) return begin(); // mid-exit: turn around from where it is

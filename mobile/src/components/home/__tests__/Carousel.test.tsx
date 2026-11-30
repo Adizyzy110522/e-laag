@@ -165,6 +165,17 @@ const stripTranslate = () => {
 const hiddenCards = () =>
   screen.getAllByTestId("carousel-card").filter((c) => require("react-native").StyleSheet.flatten(c.props.style)?.opacity === 0);
 
+test("no card pops in while the entry is still sliding: waiting cards stay hidden until it has landed", async () => {
+  // On a 680 px screen, card 8 starts hidden and lands 20 px short of the right edge, so a reveal
+  // timed as if the strip were already in place would fire ~0.56 s into the 1.4 s entry.
+  jest.spyOn(require("react-native"), "useWindowDimensions").mockReturnValue({ width: 680, height: 1400, scale: 1, fontScale: 1 });
+  await render(<Carousel items={items} visible onPick={() => {}} />);
+  await advance(50); // repositioned, entry running
+  expect(hiddenCards().length).toBeGreaterThan(0);
+  await advance(950); // ~1 s in: still sliding
+  expect(hiddenCards().length).toBeGreaterThan(0);
+});
+
 test("cardXs: each card's screen x from the drift and the slide", () => {
   // 3 cards, one copy = 3 steps; drift 10 → the strip starts at 10 − S
   const S = 3 * step;
