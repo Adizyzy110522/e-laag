@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   BackHandler,
@@ -19,11 +19,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { Card, SearchField } from "../src/components/ui";
 import { areas, places } from "../src/data/mock";
+import { Carousel, CAROUSEL, carouselItems } from "../src/components/home/Carousel";
+import { AreasHandle } from "../src/components/home/AreasHandle";
+import { SearchIndex } from "../src/components/home/SearchIndex";
 
 // Later these come from the admin panel. Add as many as you like.
 const phrases = [
   "Asa ta ron?",
-  "WGT Migo?",
+  "WTG Migo?",
   "Arat na!",
   "Uban ko bi?",
   "Laag ta bai!",
@@ -45,17 +48,53 @@ const useVal = (v: number) => useRef(new Animated.Value(v)).current;
 // survives navigating away and back, and resets only when the app restarts.
 let introPlayed = false;
 
+// One photo per place, shuffled once per app launch (not on every visit to Home).
+const carouselOrder = carouselItems(places);
+
+/** Search: idle (bar at rest, carousel) → list (bar up, live index) → grid (full results). */
+type Mode = "idle" | "list" | "grid";
+
+/** Keeps something mounted for `ms` after `on` turns false, so it can fade out first. */
+function useLinger(on: boolean, ms: number) {
+  const [mounted, setMounted] = useState(on);
+  useEffect(() => {
+    if (on) {
+      setMounted(true);
+      return;
+    }
+    const id = setTimeout(() => setMounted(false), ms);
+    return () => clearTimeout(id);
+  }, [on, ms]);
+  return on || mounted;
+}
+
 export default function Home() {
   const t = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [phrase, setPhrase] = useState(phrases[0]);
-  const [isOpen, setIsOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [searching, setSearching] = useState(false); // results mode
+  const [isOpen, setIsOpenState] = useState(false);
+  const isOpenRef = useRef(false);
+  const setIsOpen = useCallback((v: boolean) => {
+    isOpenRef.current = v;
+    setIsOpenState(v);
+  }, []);
+  const [q, setQState] = useState("");
+  const qRef = useRef("");
+  const setQ = useCallback((v: string) => {
+    qRef.current = v;
+    setQState(v);
+  }, []);
+  const [mode, setModeState] = useState<Mode>("idle");
+  const modeRef = useRef<Mode>("idle");
+  const setMode = useCallback((m: Mode) => {
+    modeRef.current = m;
+    setModeState(m);
+  }, []);
+  const [introSettled, setIntroSettled] = useState(false); // the search bar's own intro is done
   const leaving = useRef(false);
-  const inResults = useRef(false);
+  const searchAnim = useRef<Animated.CompositeAnimation | null>(null);
 
   const gFade = useVal(0); // greeting fades in (launch only)
   const mid = useVal(1); // 1 = greeting at screen middle, 0 = resting place (launch only)
@@ -68,48 +107,86 @@ export default function Home() {
   const liftV = useVal(0); // lifts the greeting + search bar while the areas panel is open
   const fade = useVal(1); // phrase swap fade
   const top = useVal(0); // 0 = greeting + search at rest, 1 = moved up to the top (results mode)
-  const res = useVal(0); // results fade in
+  const res = useVal(0); // results grid fade in
+  const idx = useVal(0); // live search index fade in
 
-  const closeSearch = useCallback(() => {
-    if (!inResults.current) return;
-    inResults.current = false;
+  // One search animation at a time: each mode change stops the last one and
+  // starts from the current values, so quick back-then-type turns around smoothly.
+  const runSearch = useCallback((anims: Animated.CompositeAnimation[]) => {
+    searchAnim.current?.stop();
+    searchAnim.current = Animated.parallel(anims);
+    searchAnim.current.start();
+  }, []);
+  const to = useCallback(
+    (v: Animated.Value, toValue: number, duration: number, delay = 0, easing = inOut) =>
+      Animated.timing(v, { toValue, duration, delay, easing, useNativeDriver: true }),
+    [],
+  );
+  // the area cards close and fade down; the bar drops back from its lifted spot
+  const closePanel = useCallback(() => {
+    setIsOpen(false);
+    return [to(open, 0, 650, 0, motion.ease), to(liftV, 0, 750)];
+  }, [setIsOpen, to, open, liftV]);
+
+  // idle → list: greeting + bar glide to the top, the index fades in below
+  const toList = useCallback(() => {
+    setMode("list");
+    runSearch([...closePanel(), to(top, 1, 750), to(idx, 1, 400, 300, Easing.out(Easing.cubic))]);
+  }, [setMode, runSearch, closePanel, to, top, idx]);
+
+  // list/grid → idle: lists fade, the bar glides back down, the carousel returns
+  const toIdle = useCallback(() => {
     Keyboard.dismiss();
-    // results fade out, then the greeting and search bar travel back down
-    Animated.timing(res, {
-      toValue: 0,
-      duration: 300,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start(() => {
-      setQ("");
-      setSearching(false);
-      Animated.timing(top, {
-        toValue: 0,
-        duration: 750,
-        easing: inOut,
-        useNativeDriver: true,
-      }).start();
-    });
-  }, [res, top]);
+    setQ("");
+    setMode("idle");
+    runSearch([to(idx, 0, 300, 0, Easing.out(Easing.cubic)), to(res, 0, 300, 0, Easing.out(Easing.cubic)), to(top, 0, 750, 150)]);
+  }, [setQ, setMode, runSearch, to, idx, res, top]);
+
+  // → grid (Enter): the full results replace the index
+  const toGrid = useCallback(() => {
+    Keyboard.dismiss();
+    setMode("grid");
+    runSearch([...closePanel(), to(top, 1, 750), to(idx, 0, 250), to(res, 1, 450, 200, Easing.out(Easing.cubic))]);
+  }, [setMode, runSearch, closePanel, to, top, idx, res]);
+
+  // grid → list (back): one step back, the text is kept
+  const gridToList = useCallback(() => {
+    setMode("list");
+    runSearch([to(res, 0, 250), to(idx, 1, 350, 150, Easing.out(Easing.cubic))]);
+  }, [setMode, runSearch, to, res, idx]);
+
+  // Back arrow and the phone's back button
+  const goBack = useCallback(() => {
+    if (modeRef.current === "grid") gridToList();
+    else if (modeRef.current === "list") toIdle();
+  }, [gridToList, toIdle]);
 
   useFocusEffect(
     useCallback(() => {
       const first = !introPlayed;
       introPlayed = true;
-      const restoring = inResults.current; // coming back to results after opening a place
+      // coming back to the list or grid after opening a place: keep it (keyboard down)
+      const restoring = modeRef.current !== "idle";
 
       leaving.current = false;
+      setIntroSettled(false);
       exit.setValue(0);
       fade.setValue(1);
       setPhrase(pickOther);
-      if (!restoring) {
+      searchAnim.current?.stop();
+      if (restoring) {
+        top.setValue(1);
+        idx.setValue(modeRef.current === "list" ? 1 : 0);
+        res.setValue(modeRef.current === "grid" ? 1 : 0);
+      } else {
         setQ("");
         setIsOpen(false);
-        setSearching(false);
+        setMode("idle");
         open.setValue(0);
         liftV.setValue(0);
         top.setValue(0);
         res.setValue(0);
+        idx.setValue(0);
       }
 
       let anim: Animated.CompositeAnimation;
@@ -169,7 +246,8 @@ export default function Home() {
           useNativeDriver: true,
         });
       }
-      anim.start();
+      // the carousel waits for the search bar to settle
+      anim.start(({ finished }) => finished && setIntroSettled(true));
 
       // Greeting swaps every 5 seconds while Home is showing
       const id = setInterval(() => {
@@ -188,19 +266,30 @@ export default function Home() {
         });
       }, 5000);
 
-      // Android back button closes the results first
+      // Android back: grid → list → idle, and closes the areas panel
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-        if (inResults.current) {
-          closeSearch();
+        if (modeRef.current !== "idle") {
+          goBack();
+          return true;
+        }
+        if (isOpenRef.current) {
+          toggleRef.current();
           return true;
         }
         return false;
+      });
+
+      // keyboard closed with nothing typed: back to idle
+      const kb = Keyboard.addListener("keyboardDidHide", () => {
+        if (modeRef.current === "list" && !qRef.current.trim()) toIdle();
       });
 
       return () => {
         anim.stop();
         clearInterval(id);
         sub.remove();
+        kb.remove();
+        setIntroSettled(false);
       };
     }, [
       gFade,
@@ -215,7 +304,12 @@ export default function Home() {
       fade,
       top,
       res,
-      closeSearch,
+      idx,
+      goBack,
+      toIdle,
+      setQ,
+      setIsOpen,
+      setMode,
     ]),
   );
 
@@ -232,65 +326,38 @@ export default function Home() {
     }).start(() => go());
   };
 
-  // Enter on the search bar: greeting + bar glide up to the top, then the results fade in below
+  // Typing: the first character raises the bar and shows the live index
+  const onChangeText = (v: string) => {
+    setQ(v);
+    if (modeRef.current === "idle" && v.trim()) toList();
+  };
+
+  // Enter: the full results grid
   const submit = () => {
-    const term = q.trim();
-    if (!term) return;
-    Keyboard.dismiss();
-    if (inResults.current) return;
-    inResults.current = true;
-    setSearching(true);
-    setIsOpen(false);
-    Animated.sequence([
-      Animated.parallel([
-        Animated.timing(top, {
-          toValue: 1,
-          duration: 750,
-          easing: inOut,
-          useNativeDriver: true,
-        }),
-        // same speed as the move to the top, so the bar glides straight up and never dips
-        Animated.timing(liftV, {
-          toValue: 0,
-          duration: 750,
-          easing: inOut,
-          useNativeDriver: true,
-        }),
-        // the area cards close and fade down
-        Animated.timing(open, {
-          toValue: 0,
-          duration: 650,
-          easing: motion.ease,
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.timing(res, {
-        toValue: 1,
-        duration: 450,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
+    if (!q.trim() || modeRef.current === "grid") return;
+    toGrid();
   };
 
   const toggle = () => {
-    const to = isOpen ? 0 : 1;
+    const v = isOpenRef.current ? 0 : 1;
     Animated.parallel([
       Animated.timing(open, {
-        toValue: to,
+        toValue: v,
         duration: 650,
         easing: motion.ease,
         useNativeDriver: true,
       }),
       Animated.timing(liftV, {
-        toValue: to,
+        toValue: v,
         duration: 650,
         easing: motion.ease,
         useNativeDriver: true,
       }),
     ]).start();
-    setIsOpen(!isOpen);
+    setIsOpen(!isOpenRef.current);
   };
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
 
   // Matches place name, type (e.g. "resort") or area name
   const results = useMemo(() => {
@@ -357,6 +424,15 @@ export default function Home() {
   const buttonOpacity = Animated.multiply(ctlOpacity, idleOnly);
   const backOpacity = Animated.multiply(top, shown);
   const resultsOpacity = Animated.multiply(res, outFade);
+  const indexOpacity = Animated.multiply(idx, outFade);
+  const searching = mode !== "idle";
+  const showGrid = useLinger(mode === "grid", 300);
+  const showList = useLinger(mode === "list", 350);
+  const carouselVisible = introSettled && mode === "idle" && !isOpen;
+  // carousel sits centred in the gap between the search bar and the areas handle
+  const barBottom = greetTop + GREET_H + 20 + 50;
+  const handleTop = height - insets.bottom - 28 - 56;
+  const carouselTop = Math.max(barBottom + 24, barBottom + (handleTop - barBottom - CAROUSEL.cardH) / 2);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
@@ -400,7 +476,7 @@ export default function Home() {
 
       {/* Results (fade in below the search bar) */}
       <Animated.View
-        pointerEvents={searching ? "auto" : "none"}
+        pointerEvents={mode === "grid" ? "auto" : "none"}
         style={{
           position: "absolute",
           top: resultsTop,
@@ -410,7 +486,7 @@ export default function Home() {
           opacity: resultsOpacity,
         }}
       >
-        {searching && (
+        {showGrid && (
           <FlatList
             data={results}
             numColumns={2}
@@ -453,7 +529,28 @@ export default function Home() {
         )}
       </Animated.View>
 
-      {/* Back arrow: only in results mode */}
+      {/* Live search index (list mode) */}
+      <Animated.View
+        pointerEvents={mode === "list" ? "auto" : "none"}
+        style={{
+          position: "absolute",
+          top: resultsTop,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          opacity: indexOpacity,
+        }}
+      >
+        {showList && (
+          <SearchIndex
+            q={q}
+            onPickArea={(id) => leave(() => router.push(`/area/${id}`))}
+            onPickPlace={(id) => leave(() => router.push(`/place/${id}`))}
+          />
+        )}
+      </Animated.View>
+
+      {/* Back arrow: only while searching */}
       <Animated.View
         pointerEvents={searching ? "auto" : "none"}
         style={{
@@ -463,7 +560,7 @@ export default function Home() {
           opacity: backOpacity,
         }}
       >
-        <Pressable onPress={closeSearch} hitSlop={12}>
+        <Pressable onPress={goBack} hitSlop={12} accessibilityLabel="Back">
           <Feather name="arrow-left" size={26} color={t.text} />
         </Pressable>
       </Animated.View>
@@ -563,10 +660,20 @@ export default function Home() {
             }}
           />
           <Animated.View style={{ flex: 1, opacity: contentOpacity }}>
-            <SearchField bare value={q} onChangeText={setQ} onSubmit={submit} />
+            <SearchField bare value={q} onChangeText={onChangeText} onSubmit={submit} />
           </Animated.View>
         </View>
       </Animated.View>
+
+      {/* Place photo carousel: enters after the search bar settles, leaves for areas or search */}
+      <View style={{ position: "absolute", top: carouselTop, left: 0, right: 0 }}>
+        <Carousel
+          items={carouselOrder}
+          visible={carouselVisible}
+          opacity={shown}
+          onPick={(id) => leave(() => router.push(`/place/${id}`))}
+        />
+      </View>
 
       {/* Area cards (square corners): rise in, and drift up and out when leaving */}
       <View
@@ -626,28 +733,10 @@ export default function Home() {
         })}
       </View>
 
-      <Animated.View
-        pointerEvents={searching ? "none" : "auto"}
-        style={{
-          position: "absolute",
-          bottom: insets.bottom + 28,
-          alignSelf: "center",
-          opacity: buttonOpacity,
-        }}
-      >
-        <Pressable onPress={toggle} hitSlop={16}>
-          <Text
-            style={{
-              fontFamily: fonts.semibold,
-              fontSize: 14,
-              letterSpacing: 0.6,
-              color: t.text,
-            }}
-          >
-            {isOpen ? "CLOSE AREAS" : "SHOW AREAS"}
-          </Text>
-        </Pressable>
-      </Animated.View>
+      {/* Swipe up (or tap) for the areas; the arrow bobs while closed */}
+      <View style={{ position: "absolute", bottom: insets.bottom + 28, alignSelf: "center" }}>
+        <AreasHandle open={isOpen} enabled={!searching} opacity={buttonOpacity} onToggle={toggle} />
+      </View>
     </View>
   );
 }
