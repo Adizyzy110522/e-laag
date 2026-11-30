@@ -34,8 +34,7 @@ import {
 } from "../../src/data/catalog";
 
 // ---- Layout knobs (shares of screen height) ----
-const LOCK_HEIGHT = 0.6; // the photo stays locked over the top 60%
-const SPACER = 0.2; // empty space above the title (shows the photo)
+const SPACER = 0.2; // photo above the title
 const FADE = 0.14; // photo fades into the page here; the title sits in this band
 const GAP = 6; // spacing between bento images
 
@@ -490,8 +489,8 @@ function DetailsList({
                 style={{
                   width: tile,
                   alignItems: "center",
-                  gap: 8,
-                  paddingVertical: 14,
+                  gap: 6,
+                  paddingVertical: 10,
                   paddingHorizontal: 4,
                   borderWidth: 1,
                   borderColor: t.border,
@@ -499,8 +498,9 @@ function DetailsList({
                 }}
               >
                 <MaterialCommunityIcons
+                  testID={`amenity-icon-${key}`}
                   name={a.icon}
-                  size={24}
+                  size={18}
                   color={t.text}
                 />
                 <Text
@@ -625,7 +625,6 @@ export default function PlaceScreen() {
   const [viewer, setViewer] = useState<number | null>(null); // photo open in the gallery, if any
   const indicator = useRef(new Animated.Value(0)).current;
   const intro = useRef(new Animated.Value(0)).current;
-  const scrollY = useRef(new Animated.Value(0)).current;
 
   // Get the offline map ready before the user taps the location.
   useEffect(() => preloadMapData(), []);
@@ -655,29 +654,19 @@ export default function PlaceScreen() {
 
   if (!place) return null;
 
-  const lockH = height * LOCK_HEIGHT;
   const spacerH = height * SPACER;
   const fadeH = height * FADE;
+  const headerH = spacerH + fadeH; // fixed cover: photo above the name, fading into the page
   const colW = Math.min(width, 560); // keeps the layout tidy on wide web windows
   const inner = colW - 48;
   const fade = easedFade(t.background);
   const baseDelay = entered ? 40 : 520;
 
-  // Photo: zooms out slightly as you start to scroll, then stays locked
-  const scrollScale = scrollY.interpolate({
-    inputRange: [-150, 0, spacerH],
-    outputRange: [1.22, 1.08, 1],
-    extrapolate: "clamp",
-  });
-  const introScale = intro.interpolate({
+  // Photo: settles from a slight zoom during the page intro
+  const scale = intro.interpolate({
     inputRange: [0, 1],
     outputRange: [1.12, 1],
   });
-  const scale = Animated.multiply(introScale, scrollScale);
-  const onScroll = Animated.event(
-    [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-    { useNativeDriver: true },
-  );
 
   const pick = (next: "images" | "details") => {
     setTab(next);
@@ -691,57 +680,44 @@ export default function PlaceScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
-      {/* Locked photo layer (does not scroll) */}
-      <Animated.View
-        pointerEvents="none"
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          height: lockH,
-          overflow: "hidden",
-          opacity: intro,
-        }}
-      >
+      {/* Fixed header: the cover photo with the name over its faded bottom, then the tabs.
+          Only the tab content below scrolls, so the cover is always in view. */}
+      <View style={{ height: headerH }}>
         <Animated.View
-          style={[StyleSheet.absoluteFill, { transform: [{ scale }] }]}
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { overflow: "hidden", opacity: intro }]}
         >
-          <Image
-            source={{ uri: place.images[slide] }}
-            contentFit="cover"
-            transition={900}
-            style={StyleSheet.absoluteFill}
+          <Animated.View
+            style={[StyleSheet.absoluteFill, { transform: [{ scale }] }]}
+          >
+            <Image
+              source={{ uri: place.images[slide] }}
+              contentFit="cover"
+              transition={900}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
+          <LinearGradient
+            colors={[
+              "rgba(23,23,23,0.55)",
+              "rgba(23,23,23,0.28)",
+              "rgba(23,23,23,0.08)",
+              "rgba(23,23,23,0)",
+            ]}
+            locations={[0, 0.35, 0.7, 1]}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: headerH * 0.5,
+            }}
           />
         </Animated.View>
-        <LinearGradient
-          colors={[
-            "rgba(23,23,23,0.55)",
-            "rgba(23,23,23,0.28)",
-            "rgba(23,23,23,0.08)",
-            "rgba(23,23,23,0)",
-          ]}
-          locations={[0, 0.35, 0.7, 1]}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: lockH * 0.4,
-          }}
-        />
-      </Animated.View>
-
-      {/* Scrolling layer: transparent spacer, fade band with the title, then the page body */}
-      <Animated.ScrollView
-        onScroll={onScroll}
-        scrollEventThrottle={16}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 0 }}
-      >
-        <View style={{ height: spacerH }} />
-
-        <View style={{ height: fadeH, justifyContent: "flex-end" }}>
+        <View
+          pointerEvents="none"
+          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: fadeH, justifyContent: "flex-end" }}
+        >
           <LinearGradient
             colors={fade.colors}
             locations={fade.locations}
@@ -763,76 +739,75 @@ export default function PlaceScreen() {
             </Text>
           </Reveal>
         </View>
+      </View>
 
+      {/* Tabs, pinned under the cover */}
+      <Reveal
+        delay={420}
+        style={{ width: colW, alignSelf: "center", paddingHorizontal: 24, backgroundColor: t.background }}
+      >
+        <View style={{ flexDirection: "row" }}>
+          {(["images", "details"] as const).map((k) => (
+            <Pressable
+              key={k}
+              onPress={() => pick(k)}
+              style={{ flex: 1, paddingVertical: 14, alignItems: "center" }}
+            >
+              <Text
+                style={[
+                  type.button,
+                  { color: tab === k ? t.text : t.textTertiary },
+                ]}
+              >
+                {k === "images" ? "Images" : "Details"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={{ height: 2, backgroundColor: t.hairline }}>
+          <Animated.View
+            style={{
+              width: inner / 2,
+              height: 2,
+              backgroundColor: t.accent,
+              transform: [
+                {
+                  translateX: indicator.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0, inner / 2],
+                  }),
+                },
+              ],
+            }}
+          />
+        </View>
+      </Reveal>
+
+      {/* Tab content: the only part that scrolls. Each row animates in, and again on every tab switch. */}
+      <Animated.ScrollView
+        testID="place-scroll"
+        style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
+      >
         <View
           style={{
-            backgroundColor: t.background,
-            minHeight: height,
-            paddingBottom: insets.bottom + 40,
+            width: colW,
+            alignSelf: "center",
+            paddingHorizontal: 24,
+            paddingTop: 20,
           }}
         >
-          {/* Tabs */}
-          <Reveal
-            delay={420}
-            style={{ width: colW, alignSelf: "center", paddingHorizontal: 24 }}
-          >
-            <View style={{ flexDirection: "row" }}>
-              {(["images", "details"] as const).map((k) => (
-                <Pressable
-                  key={k}
-                  onPress={() => pick(k)}
-                  style={{ flex: 1, paddingVertical: 14, alignItems: "center" }}
-                >
-                  <Text
-                    style={[
-                      type.button,
-                      { color: tab === k ? t.text : t.textTertiary },
-                    ]}
-                  >
-                    {k === "images" ? "Images" : "Details"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <View style={{ height: 2, backgroundColor: t.hairline }}>
-              <Animated.View
-                style={{
-                  width: inner / 2,
-                  height: 2,
-                  backgroundColor: t.accent,
-                  transform: [
-                    {
-                      translateX: indicator.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0, inner / 2],
-                      }),
-                    },
-                  ],
-                }}
-              />
-            </View>
-          </Reveal>
-
-          {/* Tab content: each row animates in, and again whenever you switch tabs */}
-          <View
-            style={{
-              width: colW,
-              alignSelf: "center",
-              paddingHorizontal: 24,
-              paddingTop: 20,
-            }}
-          >
-            {tab === "images" ? (
-              <Bento
-                images={place.images}
-                width={inner}
-                baseDelay={baseDelay}
-                onOpen={setViewer}
-              />
-            ) : (
-              <DetailsList place={place} width={inner} baseDelay={baseDelay} />
-            )}
-          </View>
+          {tab === "images" ? (
+            <Bento
+              images={place.images}
+              width={inner}
+              baseDelay={baseDelay}
+              onOpen={setViewer}
+            />
+          ) : (
+            <DetailsList place={place} width={inner} baseDelay={baseDelay} />
+          )}
         </View>
       </Animated.ScrollView>
 
