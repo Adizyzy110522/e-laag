@@ -177,16 +177,55 @@ test("coming back from a place opened via the list restores the list, carousel h
   expect(carousel().props.pointerEvents).toBe("none");
 });
 
-test("opening the areas waits for the carousel to leave first", async () => {
+// ---- strict order: the bar moves, then the carousel, then the content ----
+const opacityOf = (id: string) => require("react-native").StyleSheet.flatten(screen.getByTestId(id).props.style).opacity;
+const carouselShowing = () => carousel().props.pointerEvents === "auto";
+
+test("Show Areas: the bar lifts first, then the carousel leaves, then the cards rise", async () => {
   await home();
-  const configs: Animated.TimingAnimationConfig[] = [];
-  jest.spyOn(Animated, "timing").mockImplementation((v, cfg) => {
-    configs.push(cfg);
-    return fakeTiming(v, cfg);
-  });
   await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
-  const rise = configs.filter((c) => c.toValue === 1 && c.duration === 650);
-  expect(rise.length).toBeGreaterThan(0);
-  // the cards (open) and the bar lift (liftV) wait; the chevron flip may not
-  expect(rise.filter((c) => (c.delay ?? 0) >= 400).length).toBeGreaterThanOrEqual(2);
+  await settle(300); // bar lifting
+  expect(carouselShowing()).toBe(true);
+  expect(opacityOf("area-matalom")).toBe(0);
+  await settle(400); // t=700: bar done → carousel leaving
+  expect(carouselShowing()).toBe(false);
+  await settle(600); // t=1300: carousel still on its way out
+  expect(opacityOf("area-matalom")).toBe(0);
+  await settle(1000); // t=2300: carousel gone → cards risen
+  expect(opacityOf("area-matalom")).toBe(1);
+});
+
+test("closing the areas: the cards go, then the bar settles, then the carousel comes back", async () => {
+  await home();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle();
+  await act(async () => fireEvent.press(screen.getByLabelText("Close areas")));
+  await settle(1000); // cards gone (650), bar settling
+  expect(carouselShowing()).toBe(false);
+  await settle(400); // t=1400: bar settled (650 + 650) → carousel back
+  expect(carouselShowing()).toBe(true);
+});
+
+test("typing: the bar rises, then the carousel leaves, then the list fades in", async () => {
+  await home();
+  await type("r");
+  await settle(500); // bar rising
+  expect(carouselShowing()).toBe(true);
+  await settle(400); // t=900: bar up → carousel leaving
+  expect(carouselShowing()).toBe(false);
+  await settle(500); // t=1400: carousel still leaving
+  expect(opacityOf("search-index-wrap")).toBe(0);
+  await settle(1000); // t=2400: carousel gone → list in
+  expect(opacityOf("search-index-wrap")).toBe(1);
+});
+
+test("back from the list: the list fades, the bar settles, then the carousel comes back", async () => {
+  await home();
+  await type("r");
+  await settle();
+  await back();
+  await settle(700); // list gone (300), bar settling (750)
+  expect(carouselShowing()).toBe(false);
+  await settle(500); // t=1200: bar settled → carousel back
+  expect(carouselShowing()).toBe(true);
 });

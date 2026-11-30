@@ -110,50 +110,98 @@ export default function Home() {
   const res = useVal(0); // results grid fade in
   const idx = useVal(0); // live search index fade in
 
-  // One search animation at a time: each mode change stops the last one and
-  // starts from the current values, so quick back-then-type turns around smoothly.
-  const runSearch = useCallback((anims: Animated.CompositeAnimation[]) => {
+  // Home's animations run one step at a time (bar, then carousel, then content).
+  // Each new step stops the last and starts from the current values; a step's
+  // follow-up runs only if nothing newer started meanwhile (the `seq` token).
+  const seq = useRef(0);
+  const run = useCallback((anims: Animated.CompositeAnimation[], then?: () => void) => {
+    const my = ++seq.current;
     searchAnim.current?.stop();
     searchAnim.current = Animated.parallel(anims);
-    searchAnim.current.start();
+    searchAnim.current.start(({ finished }) => {
+      if (finished && seq.current === my) then?.();
+    });
+    return my;
   }, []);
   const to = useCallback(
     (v: Animated.Value, toValue: number, duration: number, delay = 0, easing = inOut) =>
       Animated.timing(v, { toValue, duration, delay, easing, useNativeDriver: true }),
     [],
   );
+
+  // The carousel is shown or sent away by these steps, never by state alone.
+  const [carouselOn, setCarouselOn] = useState(true);
+  const carouselGone = useRef(true); // fully off-screen (not entered yet, or its exit finished)
+  const afterExit = useRef<(() => void) | null>(null);
+  // send the carousel away, then continue (at once if it's already gone)
+  const carouselAwayThen = useCallback((then: () => void) => {
+    const my = seq.current;
+    setCarouselOn(false);
+    if (carouselGone.current) return then();
+    afterExit.current = () => seq.current === my && then();
+  }, []);
+  const onCarouselExited = useCallback(() => {
+    carouselGone.current = true;
+    const next = afterExit.current;
+    afterExit.current = null;
+    next?.();
+  }, []);
+  const carouselBack = useCallback(() => {
+    afterExit.current = null;
+    setCarouselOn(true);
+  }, []);
+
   // the area cards close and fade down; the bar drops back from its lifted spot
   const closePanel = useCallback(() => {
     setIsOpen(false);
     return [to(open, 0, 650, 0, motion.ease), to(liftV, 0, 750)];
   }, [setIsOpen, to, open, liftV]);
 
-  // idle → list: greeting + bar glide to the top, the index fades in below
+  // idle → list: the bar glides to the top, then the carousel leaves, then the index fades in
   const toList = useCallback(() => {
     setMode("list");
-    runSearch([...closePanel(), to(top, 1, 750), to(idx, 1, 400, 300, Easing.out(Easing.cubic))]);
-  }, [setMode, runSearch, closePanel, to, top, idx]);
+    run([...closePanel(), to(top, 1, 750)], () =>
+      carouselAwayThen(() => run([to(idx, 1, 400, 0, Easing.out(Easing.cubic))])),
+    );
+  }, [setMode, run, closePanel, to, top, idx, carouselAwayThen]);
 
-  // list/grid → idle: lists fade, the bar glides back down, the carousel returns
+  // list/grid → idle: the lists fade, then the bar glides back down, then the carousel returns
   const toIdle = useCallback(() => {
     Keyboard.dismiss();
     setQ("");
     setMode("idle");
-    runSearch([to(idx, 0, 300, 0, Easing.out(Easing.cubic)), to(res, 0, 300, 0, Easing.out(Easing.cubic)), to(top, 0, 750, 150)]);
-  }, [setQ, setMode, runSearch, to, idx, res, top]);
+    run([to(idx, 0, 300, 0, Easing.out(Easing.cubic)), to(res, 0, 300, 0, Easing.out(Easing.cubic))], () =>
+      run([to(top, 0, 750)], carouselBack),
+    );
+  }, [setQ, setMode, run, to, idx, res, top, carouselBack]);
 
-  // → grid (Enter): the full results replace the index
+  // → grid (Enter): the full results replace the index (the carousel is already away)
   const toGrid = useCallback(() => {
     Keyboard.dismiss();
     setMode("grid");
-    runSearch([...closePanel(), to(top, 1, 750), to(idx, 0, 250), to(res, 1, 450, 200, Easing.out(Easing.cubic))]);
-  }, [setMode, runSearch, closePanel, to, top, idx, res]);
+    setCarouselOn(false);
+    run([...closePanel(), to(top, 1, 750), to(idx, 0, 250), to(res, 1, 450, 200, Easing.out(Easing.cubic))]);
+  }, [setMode, run, closePanel, to, top, idx, res]);
+
+  // Areas: open = the bar lifts, then the carousel leaves, then the cards rise;
+  // close = the cards go, then the bar settles, then the carousel returns.
+  const toggle = useCallback(() => {
+    if (!isOpenRef.current) {
+      setIsOpen(true);
+      run([to(liftV, 1, 650, 0, motion.ease)], () =>
+        carouselAwayThen(() => run([to(open, 1, 650, 0, motion.ease)])),
+      );
+    } else {
+      setIsOpen(false);
+      run([to(open, 0, 650, 0, motion.ease)], () => run([to(liftV, 0, 650, 0, motion.ease)], carouselBack));
+    }
+  }, [setIsOpen, run, to, liftV, open, carouselAwayThen, carouselBack]);
 
   // grid → list (back): one step back, the text is kept
   const gridToList = useCallback(() => {
     setMode("list");
-    runSearch([to(res, 0, 250), to(idx, 1, 350, 150, Easing.out(Easing.cubic))]);
-  }, [setMode, runSearch, to, res, idx]);
+    run([to(res, 0, 250), to(idx, 1, 350, 150, Easing.out(Easing.cubic))]);
+  }, [setMode, run, to, res, idx]);
 
   // Back arrow and the phone's back button
   const goBack = useCallback(() => {
@@ -174,7 +222,9 @@ export default function Home() {
       fade.setValue(1);
       setPhrase(pickOther);
       searchAnim.current?.stop();
+      seq.current++; // drop any follow-up still pending from before
       if (restoring) {
+        setCarouselOn(false);
         top.setValue(1);
         idx.setValue(modeRef.current === "list" ? 1 : 0);
         res.setValue(modeRef.current === "grid" ? 1 : 0);
@@ -182,6 +232,7 @@ export default function Home() {
         setQ("");
         setIsOpen(false);
         setMode("idle");
+        carouselBack();
         open.setValue(0);
         liftV.setValue(0);
         top.setValue(0);
@@ -310,6 +361,7 @@ export default function Home() {
       setQ,
       setIsOpen,
       setMode,
+      carouselBack,
     ]),
   );
 
@@ -338,28 +390,6 @@ export default function Home() {
     toGrid();
   };
 
-  const toggle = () => {
-    const v = isOpenRef.current ? 0 : 1;
-    // opening: the carousel leaves first, then the cards rise in and the bar lifts
-    const delay = v === 1 ? Math.round(CAROUSEL.exitMs * 0.6) : 0;
-    Animated.parallel([
-      Animated.timing(open, {
-        toValue: v,
-        duration: 650,
-        delay,
-        easing: motion.ease,
-        useNativeDriver: true,
-      }),
-      Animated.timing(liftV, {
-        toValue: v,
-        duration: 650,
-        delay,
-        easing: motion.ease,
-        useNativeDriver: true,
-      }),
-    ]).start();
-    setIsOpen(!isOpenRef.current);
-  };
   const toggleRef = useRef(toggle);
   toggleRef.current = toggle;
 
@@ -432,7 +462,10 @@ export default function Home() {
   const searching = mode !== "idle";
   const showGrid = useLinger(mode === "grid", 300);
   const showList = useLinger(mode === "list", 350);
-  const carouselVisible = introSettled && mode === "idle" && !isOpen;
+  const carouselVisible = introSettled && carouselOn;
+  useEffect(() => {
+    if (carouselVisible) carouselGone.current = false; // on screen (or entering) again
+  }, [carouselVisible]);
   // carousel sits centred in the gap between the search bar and the areas handle
   const barBottom = greetTop + GREET_H + 20 + 50;
   const handleTop = height - insets.bottom - 28 - 56;
@@ -535,6 +568,7 @@ export default function Home() {
 
       {/* Live search index (list mode) */}
       <Animated.View
+        testID="search-index-wrap"
         pointerEvents={mode === "list" ? "auto" : "none"}
         style={{
           position: "absolute",
@@ -674,6 +708,7 @@ export default function Home() {
         <Carousel
           items={carouselOrder}
           visible={carouselVisible}
+          onExited={onCarouselExited}
           opacity={shown}
           onPick={(id) => leave(() => router.push(`/place/${id}`))}
         />
@@ -704,6 +739,7 @@ export default function Home() {
           return (
             <Animated.View
               key={a.id}
+              testID={`area-${a.id}`}
               style={{
                 opacity: Animated.multiply(
                   p,
