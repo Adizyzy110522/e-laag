@@ -8,8 +8,10 @@ const CLAIM = 16; // px moved before a sideways drag counts as a swipe
 
 /** The tab to show after a swipe that moved `dx` px at `vx` px/ms (left is negative). */
 export function swipeTab(current: PlaceTab, dx: number, vx: number): PlaceTab {
-  const left = dx <= -DISTANCE || vx <= -SPEED;
-  const right = dx >= DISTANCE || vx >= SPEED;
+  // The drag and the flick must point the same way: a drag one way that's flicked back the
+  // other way at release is a change of mind, not a swipe.
+  const left = dx < 0 && vx <= 0 && (dx <= -DISTANCE || vx <= -SPEED);
+  const right = dx > 0 && vx >= 0 && (dx >= DISTANCE || vx >= SPEED);
   if (current === "images" && left) return "details";
   if (current === "details" && right) return "images";
   return current;

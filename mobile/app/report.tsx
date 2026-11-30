@@ -340,10 +340,11 @@ export default function ReportScreen() {
 
   // Opened from a place's page: start on that report type and say which place it's about.
   const params = useLocalSearchParams<{ type?: string; placeId?: string }>();
-  const about = getPlace(params.placeId);
   const [kind, setKind] = useState<ReportType>(
     TYPES.find((x) => x.value === params.type)?.value ?? "new_place",
   );
+  // The place only belongs to a "Place update"; switching to another type drops it.
+  const about = kind === "place_update" ? getPlace(params.placeId) : undefined;
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(

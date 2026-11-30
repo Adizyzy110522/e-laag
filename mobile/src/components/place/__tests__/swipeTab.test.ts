@@ -7,6 +7,10 @@ describe("swipeTab", () => {
   it("no tab to the left of Images: stays", () => expect(swipeTab("images", 80, 0)).toBe("images"));
   it("no tab to the right of Details: stays", () => expect(swipeTab("details", -80, 0)).toBe("details"));
   it("a short, slow move doesn't switch", () => expect(swipeTab("images", -30, -0.1)).toBe("images"));
+  it("dragged left on Details, then flicked back right at release: stays", () =>
+    expect(swipeTab("details", -150, 0.5)).toBe("details"));
+  it("dragged right on Images, then flicked back left at release: stays", () =>
+    expect(swipeTab("images", 150, -0.5)).toBe("images"));
 });
 
 describe("swipeClaims", () => {

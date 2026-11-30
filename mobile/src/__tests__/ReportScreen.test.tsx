@@ -55,3 +55,22 @@ it("unknown type or place in the link: falls back to New place with no place", a
   expect(sent.type).toBe("new_place");
   expect(sent.placeId).toBeUndefined();
 });
+
+it("opened from a place, then switched to another type: the place is dropped", async () => {
+  mockParams = { type: "place_update", placeId: "matalom-1" };
+  await render(<ReportScreen />);
+  await act(async () => fireEvent.press(screen.getByText("App bug")));
+  expect(screen.queryByText(/^About:/)).toBeNull();
+  await sendMessage("What happened, which screen, and what did you expect?");
+  const sent = (sendReport as jest.Mock).mock.calls[0][0];
+  expect(sent.type).toBe("app_bug");
+  expect(sent.placeId).toBeUndefined();
+});
+
+it("a place in the link without the Place update type: no place shown or sent", async () => {
+  mockParams = { placeId: "matalom-1" };
+  await render(<ReportScreen />);
+  expect(screen.queryByText(/^About:/)).toBeNull();
+  await sendMessage(NEW_PLACE_HINT);
+  expect((sendReport as jest.Mock).mock.calls[0][0].placeId).toBeUndefined();
+});
