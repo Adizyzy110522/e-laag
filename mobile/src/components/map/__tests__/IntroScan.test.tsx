@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react-native";
-import { Animated, StyleSheet } from "react-native";
+import { Animated, Dimensions, StyleSheet } from "react-native";
 import { IntroScan } from "../IntroScan";
+import { negativeColors } from "../../../map/style";
 
 let mockNegProps: Record<string, any> = {};
 jest.mock("@maplibre/maplibre-react-native", () => {
@@ -15,72 +16,107 @@ jest.mock("@maplibre/maplibre-react-native", () => {
 });
 
 const negative = { tilesUrl: "pmtiles://t", isDark: true, center: [124.79, 10.35] as [number, number] };
+const H = Dimensions.get("window").height;
 
-test("scan band doesn't rely on blending with the map (RN isolates it from the map on Android)", async () => {
-  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={null} />);
-  const style = StyleSheet.flatten(screen.getByTestId("intro-band").props.style);
-  expect(style.mixBlendMode).toBeUndefined();
-});
-
-test("the band is wide (280 px) with a soft many-stop gradient", async () => {
-  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={null} />);
-  const band = screen.getByTestId("intro-band");
-  expect(StyleSheet.flatten(band.props.style).height).toBe(280);
-  expect(band.props.colors.length).toBeGreaterThanOrEqual(7);
-});
-
-test("below the line: a negative copy of the map, non-interactive, in a clippable view", async () => {
-  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={negative} />);
-  expect(screen.getByTestId("intro-negative-map")).toBeTruthy();
-  expect(mockNegProps.androidView).toBe("texture"); // a SurfaceView can't be clipped or moved
-  expect(mockNegProps.mapStyle.layers.some((l: { id: string }) => l.id === "roads")).toBe(true);
-  expect(screen.getByTestId("intro-negative").props.pointerEvents).toBe("none");
-});
-
-test("a cover hides the negative map until it has drawn, then fades away (no blink)", async () => {
-  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={negative} />);
-  expect(screen.getByTestId("intro-cover")).toBeTruthy();
-  await act(async () => mockNegProps.onDidFinishRenderingMapFully());
-  expect(screen.getByTestId("intro-cover")).toBeTruthy(); // still there, fading
-  await waitFor(() => expect(screen.queryByTestId("intro-cover")).toBeNull());
-});
+const scan = (wipe: number, progress: number, neg: typeof negative | null = negative, onDrawn?: () => void) =>
+  render(
+    <IntroScan
+      wipe={new Animated.Value(wipe)}
+      progress={new Animated.Value(progress)}
+      negative={neg}
+      onNegativeDrawn={onDrawn}
+    />,
+  );
 
 const translateY = (id: string) => {
   const t = StyleSheet.flatten(screen.getByTestId(id).props.style).transform as { translateY: number }[];
   return t[0].translateY;
 };
 
-test("before the sweep, the negative map is fully covered (it never shows all at once)", async () => {
-  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={negative} />);
+test("scan band doesn't rely on blending with the map (RN isolates it from the map on Android)", async () => {
+  await scan(0, 0, null);
+  const style = StyleSheet.flatten(screen.getByTestId("intro-band").props.style);
+  expect(style.mixBlendMode).toBeUndefined();
+});
+
+test("the band is wide (280 px) with a soft many-stop gradient", async () => {
+  await scan(0, 0, null);
+  const band = screen.getByTestId("intro-band");
+  expect(StyleSheet.flatten(band.props.style).height).toBe(280);
+  expect(band.props.colors.length).toBeGreaterThanOrEqual(7);
+});
+
+test("below the band: a negative copy of the map, non-interactive, in a clippable view", async () => {
+  await scan(0, 0);
+  expect(screen.getByTestId("intro-negative-map")).toBeTruthy();
+  expect(mockNegProps.androidView).toBe("texture"); // a SurfaceView can't be clipped or moved
+  expect(mockNegProps.mapStyle.layers.some((l: { id: string }) => l.id === "roads")).toBe(true);
+  expect(screen.getByTestId("intro-negative").props.pointerEvents).toBe("none");
+});
+
+test("before opening, nothing covers the details page", async () => {
+  await scan(0, 0);
+  expect(translateY("intro-negative")).toBe(H);
+  expect(translateY("intro-band")).toBeGreaterThanOrEqual(H);
+});
+
+test("mid wipe-up: the inverted map shows below the band only", async () => {
+  await scan(0.5, 0);
+  const top = translateY("intro-negative");
+  expect(top).toBe(translateY("intro-band"));
+  expect(top).toBeGreaterThan(0);
+  expect(top).toBeLessThan(H);
+});
+
+test("filled: the inverted map covers the screen and the band is off the top", async () => {
+  await scan(1, 0);
+  expect(translateY("intro-negative")).toBe(0);
+  expect(translateY("intro-band")).toBe(-140);
+});
+
+test("scan down: the inverted map stays below the band", async () => {
+  await scan(1, 0.5);
+  const top = translateY("intro-negative");
+  expect(top).toBe(translateY("intro-band"));
+  expect(top).toBeGreaterThan(0);
+  expect(top).toBeLessThan(H);
+});
+
+test("after the scan, the band has left the bottom and nothing is covered", async () => {
+  await scan(1, 1);
+  expect(translateY("intro-negative")).toBe(H);
+  expect(translateY("intro-band")).toBeGreaterThanOrEqual(H);
+});
+
+test("until drawn, the area below the band is the inverted land colour", async () => {
+  await scan(0.5, 0);
+  const cover = StyleSheet.flatten(screen.getByTestId("intro-cover").props.style);
+  expect(cover.backgroundColor).toBe(negativeColors(true).land);
+});
+
+test("a cover hides the negative map until it has drawn, then fades away (no blink)", async () => {
+  await scan(0.5, 0);
+  expect(screen.getByTestId("intro-cover")).toBeTruthy();
   await act(async () => mockNegProps.onDidFinishRenderingMapFully());
-  expect(translateY("intro-lead-cover")).toBe(0); // the lead cover starts at the top: whole screen covered
+  expect(screen.getByTestId("intro-cover")).toBeTruthy(); // still there, fading
+  await waitFor(() => expect(screen.queryByTestId("intro-cover")).toBeNull());
 });
 
-test("the negative map is wiped in top to bottom by a leading gradient, ahead of the main band", async () => {
-  await render(<IntroScan progress={new Animated.Value(0.3)} onSkip={() => {}} negative={negative} />);
-  const lead = translateY("intro-lead-cover");
-  const main = translateY("intro-negative");
-  expect(lead).toBeGreaterThan(main + 100); // a visible stretch of negative map between the two wipes
-  expect(translateY("intro-lead-band")).toBe(lead); // the leading gradient rides on its edge
-  expect(screen.getByTestId("intro-lead-band").props.colors.length).toBeGreaterThanOrEqual(5);
-});
-
-test("the leading wipe finishes first, so the negative map fills the screen before the main band ends", async () => {
-  const { height } = require("react-native").Dimensions.get("window");
-  await render(<IntroScan progress={new Animated.Value(0.7)} onSkip={() => {}} negative={negative} />);
-  expect(translateY("intro-lead-cover")).toBeGreaterThanOrEqual(height);
-  expect(translateY("intro-negative")).toBeLessThan(height);
+test("it can't be tapped", async () => {
+  await scan(0.5, 0);
+  expect(screen.getByTestId("intro-scan").props.pointerEvents).toBe("none");
+  expect(screen.getByTestId("intro-scan").props.onPress).toBeUndefined();
 });
 
 test("without the negative map (not loaded yet), the cover alone sweeps", async () => {
-  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={null} />);
+  await scan(0.5, 0, null);
   expect(screen.queryByTestId("intro-negative-map")).toBeNull();
   expect(screen.getByTestId("intro-cover")).toBeTruthy();
 });
 
-test("tells the screen when the negative map has drawn (the sweep waits for both maps)", async () => {
+test("tells the screen when the negative map has drawn (the scan waits for both maps)", async () => {
   const onDrawn = jest.fn();
-  await render(<IntroScan progress={new Animated.Value(0)} onSkip={() => {}} negative={negative} onNegativeDrawn={onDrawn} />);
+  await scan(0, 0, negative, onDrawn);
   expect(onDrawn).not.toHaveBeenCalled();
   await act(async () => mockNegProps.onDidFinishRenderingMapFully());
   expect(onDrawn).toHaveBeenCalledTimes(1);

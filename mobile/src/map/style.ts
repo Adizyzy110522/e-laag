@@ -187,6 +187,11 @@ export function buildMapStyle(opts: {
   };
 }
 
+/** The intro's inverted palette: land fill and road/coast ink, swapped from the theme. */
+export function negativeColors(isDark: boolean): { land: string; ink: string } {
+  return isDark ? { land: palette.parchment, ink: palette.carbon } : { land: palette.carbon, ink: palette.parchment };
+}
+
 /**
  * The intro's "negative" of the map: the theme's colours inverted with the
  * brand palette (dark theme: light land, charcoal roads; light theme: the
@@ -194,8 +199,7 @@ export function buildMapStyle(opts: {
  */
 export function buildNegativeStyle(opts: { tilesUrl: string; isDark: boolean }): StyleSpecification {
   const { tilesUrl, isDark } = opts;
-  const land = isDark ? palette.parchment : palette.carbon;
-  const ink = isDark ? palette.carbon : palette.parchment;
+  const { land, ink } = negativeColors(isDark);
   const v = { source: "osm" } as const;
   return {
     version: 8,

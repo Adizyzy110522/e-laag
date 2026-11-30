@@ -116,6 +116,12 @@ describe("negative style (intro)", () => {
     expect(paint(s, "parks")["fill-opacity"]).toBeLessThan(0.3);
   });
 
+  test("negativeColors exposes the inverted land and ink", () => {
+    const { negativeColors } = require("../style");
+    expect(negativeColors(true)).toEqual({ land: palette.parchment, ink: palette.carbon });
+    expect(negativeColors(false)).toEqual({ land: palette.carbon, ink: palette.parchment });
+  });
+
   test("light theme inverts the other way: dark land, light roads", () => {
     const s = buildNegativeStyle({ tilesUrl: "pmtiles://x", isDark: false });
     expect(paint(s, "earth")["fill-color"]).toBe(palette.carbon);
