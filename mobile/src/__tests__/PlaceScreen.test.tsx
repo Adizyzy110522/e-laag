@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { PanResponder, type PanResponderGestureState, StyleSheet } from "react-native";
 import PlaceScreen from "../../app/place/[id]";
 
 // "matalom-1" is a sample place with 7 photos.
@@ -59,4 +59,26 @@ it("the title and tabs stay outside the scrolling area", () => {
   expect(scroll.queryByText("Details")).toBeNull();
   expect(screen.getByText("Sample Resort 1")).toBeTruthy();
   expect(screen.getByText("Details")).toBeTruthy();
+});
+
+// The content's sideways-swipe handler (the PanResponder made by the Place screen).
+type PanCfg = Parameters<typeof PanResponder.create>[0];
+const swipe = async (create: jest.SpyInstance, dx: number, vx: number) => {
+  const cfg = create.mock.calls.at(-1)![0] as PanCfg;
+  const g = { dx, dy: 0, vx, vy: 0 } as PanResponderGestureState;
+  await act(async () => {
+    expect(cfg.onMoveShouldSetPanResponder!({} as never, g)).toBe(true);
+    cfg.onPanResponderRelease!({} as never, g);
+  });
+};
+
+it("swiping left shows Details, swiping right goes back to Images", async () => {
+  const create = jest.spyOn(PanResponder, "create");
+  await render(<PlaceScreen />);
+  await swipe(create, -120, -0.8);
+  expect(screen.getByText("Amenities")).toBeTruthy();
+  expect(screen.queryByTestId("place-photo-0")).toBeNull();
+  await swipe(create, 120, 0.8);
+  expect(screen.getByTestId("place-photo-0")).toBeTruthy();
+  create.mockRestore();
 });

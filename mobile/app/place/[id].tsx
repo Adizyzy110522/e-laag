@@ -1,7 +1,8 @@
-import { ReactElement, ReactNode, useEffect, useRef, useState } from "react";
+import { ReactElement, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Linking,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -25,6 +26,7 @@ import {
 import { getPlace, type Place } from "../../src/data/mock";
 import { PlaceMapModal } from "../../src/components/PlaceMapModal";
 import { ImageViewer } from "../../src/components/ImageViewer";
+import { swipeClaims, swipeTab, type PlaceTab } from "../../src/components/place/swipeTab";
 import { preloadMapData } from "../../src/map/preload";
 import { warmUpLocation } from "../../src/map/useUserLocation";
 import {
@@ -623,6 +625,22 @@ export default function PlaceScreen() {
   const [tab, setTab] = useState<"images" | "details">("images");
   const [entered, setEntered] = useState(false); // false during the page intro, true afterwards
   const [viewer, setViewer] = useState<number | null>(null); // photo open in the gallery, if any
+  // Swiping sideways on the content switches tabs. The handler is made once, so it reads the
+  // current tab and the switch function through refs.
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const pickRef = useRef<(next: PlaceTab) => void>(() => {});
+  const swipePan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => swipeClaims(g.dx, g.dy),
+        onPanResponderRelease: (_, g) => {
+          const next = swipeTab(tabRef.current, g.dx, g.vx);
+          if (next !== tabRef.current) pickRef.current(next);
+        },
+      }),
+    [],
+  );
   const indicator = useRef(new Animated.Value(0)).current;
   const intro = useRef(new Animated.Value(0)).current;
 
@@ -677,6 +695,7 @@ export default function PlaceScreen() {
       useNativeDriver: true,
     }).start();
   };
+  pickRef.current = pick;
 
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
@@ -788,10 +807,12 @@ export default function PlaceScreen() {
         testID="place-scroll"
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 40 }}
       >
         <View
+          {...swipePan.panHandlers}
           style={{
+            flex: 1,
             width: colW,
             alignSelf: "center",
             paddingHorizontal: 24,
