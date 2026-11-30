@@ -1,0 +1,77 @@
+import { useMemo } from "react";
+import { FlatList, Pressable, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { fonts, type, useTheme } from "../../theme/brand";
+import { areas, places } from "../../data/mock";
+import { searchIndex } from "../../data/search";
+
+const PAD = 32;
+const ROW_H = 56;
+
+type Row =
+  | { kind: "area"; id: string; name: string }
+  | { kind: "place"; id: string; name: string; sub: string };
+
+/** Live search index under the raised search bar: matching areas, then places. */
+export function SearchIndex({
+  q,
+  onPickArea,
+  onPickPlace,
+}: {
+  q: string;
+  onPickArea: (areaId: string) => void;
+  onPickPlace: (placeId: string) => void;
+}) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const rows = useMemo<Row[]>(() => {
+    const r = searchIndex(q, areas, places);
+    const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
+    return [
+      ...r.areas.map((a): Row => ({ kind: "area", id: a.id, name: a.name })),
+      ...r.places.map((p): Row => ({ kind: "place", id: p.id, name: p.name, sub: `${p.category} · ${areaName(p.areaId)}` })),
+    ];
+  }, [q]);
+
+  return (
+    <FlatList
+      testID="search-index"
+      data={rows}
+      keyExtractor={(r) => `${r.kind}-${r.id}`}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingHorizontal: PAD, paddingBottom: insets.bottom + 24 }}
+      ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: t.border }} />}
+      ListEmptyComponent={
+        q.trim() ? <Text style={[type.body, { color: t.textSecondary, paddingVertical: 16 }]}>No matches</Text> : undefined
+      }
+      renderItem={({ item }) => (
+        <Pressable
+          testID="search-row"
+          accessibilityRole="button"
+          accessibilityLabel={item.name}
+          onPress={() => (item.kind === "area" ? onPickArea(item.id) : onPickPlace(item.id))}
+          style={({ pressed }) => ({
+            height: ROW_H,
+            flexDirection: "row",
+            alignItems: "center",
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={{ fontFamily: fonts.semibold, fontSize: 15, color: t.text }}>
+              {item.name}
+            </Text>
+            {item.kind === "place" && (
+              <Text numberOfLines={1} style={{ fontFamily: fonts.body, fontSize: 12, color: t.textSecondary }}>
+                {item.sub}
+              </Text>
+            )}
+          </View>
+          {item.kind === "area" && (
+            <Text style={[type.label, { color: t.textTertiary }]}>AREA</Text>
+          )}
+        </Pressable>
+      )}
+    />
+  );
+}
