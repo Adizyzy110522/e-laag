@@ -24,6 +24,7 @@ import {
 } from "../../src/theme/brand";
 import { getPlace, type Place } from "../../src/data/mock";
 import { PlaceMapModal } from "../../src/components/PlaceMapModal";
+import { ImageViewer } from "../../src/components/ImageViewer";
 import { preloadMapData } from "../../src/map/preload";
 import { warmUpLocation } from "../../src/map/useUserLocation";
 import {
@@ -99,18 +100,40 @@ function Reveal({
   );
 }
 
-const Pic = ({ uri, w, h }: { uri: string; w: number; h: number }) => (
-  <Image
-    source={{ uri }}
-    contentFit="cover"
-    transition={250}
-    style={{
-      width: w,
-      height: h,
-      borderRadius: radius.sm,
-      backgroundColor: palette.inkSurface,
-    }}
-  />
+// One bento photo. Tapping it opens the full-screen gallery at this photo.
+const Pic = ({
+  uri,
+  w,
+  h,
+  index,
+  total,
+  onOpen,
+}: {
+  uri: string;
+  w: number;
+  h: number;
+  index: number;
+  total: number;
+  onOpen: (index: number) => void;
+}) => (
+  <Pressable
+    testID={`place-photo-${index}`}
+    onPress={() => onOpen(index)}
+    accessibilityRole="imagebutton"
+    accessibilityLabel={`Open photo ${index + 1} of ${total}`}
+  >
+    <Image
+      source={{ uri }}
+      contentFit="cover"
+      transition={250}
+      style={{
+        width: w,
+        height: h,
+        borderRadius: radius.sm,
+        backgroundColor: palette.inkSurface,
+      }}
+    />
+  </Pressable>
 );
 
 // Bento rows: [1 big + 2 stacked] → [2 side by side] → [1 wide]. The big row flips sides each cycle.
@@ -118,12 +141,18 @@ function Bento({
   images,
   width,
   baseDelay,
+  onOpen,
 }: {
   images: string[];
   width: number;
   baseDelay: number;
+  onOpen: (index: number) => void;
 }) {
   const rows: ReactElement[] = [];
+  // Photo k of the place, sized for its slot in the grid
+  const pic = (k: number, w: number, h: number) => (
+    <Pic uri={images[k]} w={w} h={h} index={k} total={images.length} onOpen={onOpen} />
+  );
   const order = ["hero", "pair", "wide"] as const;
   const add = (el: ReactElement) =>
     rows.push(
@@ -149,10 +178,10 @@ function Bento({
       const smallH = (bigH - GAP) / 2;
       add(
         <View style={{ flexDirection: flip ? "row-reverse" : "row", gap: GAP }}>
-          <Pic uri={images[i]} w={bigW} h={bigH} />
+          {pic(i, bigW, bigH)}
           <View style={{ gap: GAP }}>
-            <Pic uri={images[i + 1]} w={smallW} h={smallH} />
-            <Pic uri={images[i + 2]} w={smallW} h={smallH} />
+            {pic(i + 1, smallW, smallH)}
+            {pic(i + 2, smallW, smallH)}
           </View>
         </View>,
       );
@@ -161,13 +190,13 @@ function Bento({
       const w = (width - GAP) / 2;
       add(
         <View style={{ flexDirection: "row", gap: GAP }}>
-          <Pic uri={images[i]} w={w} h={w * 0.9} />
-          <Pic uri={images[i + 1]} w={w} h={w * 0.9} />
+          {pic(i, w, w * 0.9)}
+          {pic(i + 1, w, w * 0.9)}
         </View>,
       );
       i += 2;
     } else {
-      add(<Pic uri={images[i]} w={width} h={width * 0.52} />);
+      add(pic(i, width, width * 0.52));
       i += 1;
     }
   }
@@ -593,6 +622,7 @@ export default function PlaceScreen() {
   const [slide, setSlide] = useState(0);
   const [tab, setTab] = useState<"images" | "details">("images");
   const [entered, setEntered] = useState(false); // false during the page intro, true afterwards
+  const [viewer, setViewer] = useState<number | null>(null); // photo open in the gallery, if any
   const indicator = useRef(new Animated.Value(0)).current;
   const intro = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -797,6 +827,7 @@ export default function PlaceScreen() {
                 images={place.images}
                 width={inner}
                 baseDelay={baseDelay}
+                onOpen={setViewer}
               />
             ) : (
               <DetailsList place={place} width={inner} baseDelay={baseDelay} />
@@ -829,6 +860,9 @@ export default function PlaceScreen() {
           <Feather name="arrow-left" size={22} color={palette.parchment} />
         </Pressable>
       </Reveal>
+
+      {/* Full-screen gallery, opened by tapping a photo */}
+      <ImageViewer images={place.images} index={viewer} onClose={() => setViewer(null)} />
     </View>
   );
 }
