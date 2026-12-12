@@ -69,7 +69,8 @@ const allFacilities = [
   "Bar and lounge",
 ];
 
-// All values below are sample data for development
+// Sample places, kept only as test fixtures (and the tests' stand-in for the built-in snapshot).
+// The app itself reads places through usePlaces() in src/data/places.tsx.
 export const places: Place[] = areas.flatMap((a, ai) =>
   Array.from({ length: 8 }, (_, i): Place => {
     const id = `${a.id}-${i + 1}`;

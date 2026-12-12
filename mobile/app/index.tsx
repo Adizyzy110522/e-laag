@@ -19,7 +19,8 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { Card, SearchField } from "../src/components/ui";
-import { areas, events, places } from "../src/data/mock";
+import { areas, events } from "../src/data/mock";
+import { usePlaces } from "../src/data/places";
 import { eventHref, eventsToday } from "../src/data/events";
 import { Carousel, CAROUSEL, carouselItems } from "../src/components/home/Carousel";
 import { AreasHandle } from "../src/components/home/AreasHandle";
@@ -50,9 +51,6 @@ const useVal = (v: number) => useRef(new Animated.Value(v)).current;
 // true after the full intro has played once. Lives outside the component, so it
 // survives navigating away and back, and resets only when the app restarts.
 let introPlayed = false;
-
-// One photo per place, shuffled once per app launch (not on every visit to Home).
-const carouselOrder = carouselItems(places);
 
 /** Search: idle (bar at rest, carousel) → list (bar up, live index) → grid (full results). */
 type Mode = "idle" | "list" | "grid";
@@ -98,6 +96,10 @@ export default function Home() {
   const [introSettled, setIntroSettled] = useState(false); // the search bar's own intro is done
   // Events on today. Worked out again whenever Home is shown, so a new day is picked up.
   const [today, setToday] = useState(() => eventsToday(events, new Date()));
+  const { places } = usePlaces();
+  // One photo per place, shuffled once when Home opens. It stays put even if fresh places
+  // arrive meanwhile, so the carousel never jumps mid-drift; they show next time Home opens.
+  const [carouselOrder] = useState(() => carouselItems(places));
   const leaving = useRef(false);
   const searchAnim = useRef<Animated.CompositeAnimation | null>(null);
 
@@ -415,7 +417,7 @@ export default function Home() {
     return places.filter((p) =>
       `${p.name} ${p.category} ${areaName(p.areaId)}`.toLowerCase().includes(s),
     );
-  }, [q]);
+  }, [q, places]);
 
   // ---- positions ----
   const greetTop = height * 0.34;

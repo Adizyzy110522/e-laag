@@ -13,6 +13,7 @@ import { LeagueGothic_400Regular } from "@expo-google-fonts/league-gothic";
 import { NotoSansJP_300Light } from "@expo-google-fonts/noto-sans-jp";
 import { NotoSerifJP_400Regular } from "@expo-google-fonts/noto-serif-jp";
 import { ThemeProvider, useTheme, useThemeMode } from "../src/theme/brand";
+import { PlacesProvider } from "../src/data/places";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -51,7 +52,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <Shell />
+      <PlacesProvider>
+        <Shell />
+      </PlacesProvider>
     </ThemeProvider>
   );
 }

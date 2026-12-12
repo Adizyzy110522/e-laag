@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, PanResponder, type PanResponderGestureState, Pressable, useWindowDimensions } from "react-native";
-import { Image } from "expo-image";
+import { PlacePhoto } from "../PlacePhoto";
 import { radius, useTheme } from "../../theme/brand";
 import type { Place } from "../../data/mock";
 
@@ -435,9 +435,8 @@ export function Carousel({
               style={{ opacity: isHidden ? 0 : 1 }}
               onPress={() => !stoppedGlide.current && onPick(it.placeId)}
             >
-              <Image
-                source={it.image}
-                contentFit="cover"
+              <PlacePhoto
+                uri={it.image}
                 style={{ width: cardW, height: cardH, borderRadius: radius.sm, backgroundColor: t.surface }}
               />
             </Pressable>

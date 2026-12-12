@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { AccessibilityInfo, Animated, BackHandler, Keyboard } from "react-native";
 import { fakeTiming, useFakeTiming } from "../../test/fakeTiming";
 import Home from "../../app/index";
+import { places } from "../data/mock";
+import { withPlaces } from "../../test/withPlaces";
 
 // --- expo-router: push spy; focus effect that tests can re-run (blur + focus) ---
 const mockPush = jest.fn();
@@ -291,4 +293,13 @@ test("coming back to the app (not just to Home) recomputes today's events", asyn
   await settle();
   expect(screen.queryByTestId("events-card")).toBeNull();
   jest.setSystemTime(now);
+});
+
+test("search finds a place that only the backend's list has", async () => {
+  const kape = { ...places[0], id: "matalom-99", name: "Kape Uno" };
+  await render(withPlaces([...places, kape], <Home />));
+  await settle();
+  await type("kape");
+  await settle();
+  expect(screen.getByText("Kape Uno")).toBeTruthy();
 });

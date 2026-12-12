@@ -22,7 +22,7 @@ import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { PrimaryButton } from "../src/components/brand";
 import { devContact } from "../src/config/contact";
 import { ReportError, ReportType, sendReport } from "../src/services/reports";
-import { getPlace } from "../src/data/mock";
+import { usePlaces } from "../src/data/places";
 
 const inOut = Easing.bezier(0.65, 0, 0.35, 1);
 
@@ -344,6 +344,7 @@ export default function ReportScreen() {
     TYPES.find((x) => x.value === params.type)?.value ?? "new_place",
   );
   // The place only belongs to a "Place update"; switching to another type drops it.
+  const { getPlace } = usePlaces();
   const about = kind === "place_update" ? getPlace(params.placeId) : undefined;
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");

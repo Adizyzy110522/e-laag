@@ -10,7 +10,6 @@ import {
   View,
   ViewStyle,
 } from "react-native";
-import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -23,7 +22,10 @@ import {
   type,
   useTheme,
 } from "../../src/theme/brand";
-import { getPlace, type Place } from "../../src/data/mock";
+import type { Place } from "../../src/data/mock";
+import { usePlaces } from "../../src/data/places";
+import { PrimaryButton } from "../../src/components/brand";
+import { PlacePhoto } from "../../src/components/PlacePhoto";
 import { PlaceMapModal } from "../../src/components/PlaceMapModal";
 import { ImageViewer } from "../../src/components/ImageViewer";
 import { swipeClaims, swipeTab, type PlaceTab } from "../../src/components/place/swipeTab";
@@ -32,6 +34,7 @@ import { preloadMapData } from "../../src/map/preload";
 import { warmUpLocation } from "../../src/map/useUserLocation";
 import {
   amenityCatalog,
+  knownAmenities,
   typeIcon,
   type IconName,
 } from "../../src/data/catalog";
@@ -109,6 +112,7 @@ const Pic = ({
   h,
   index,
   total,
+  category,
   onOpen,
 }: {
   uri: string;
@@ -116,6 +120,7 @@ const Pic = ({
   h: number;
   index: number;
   total: number;
+  category: string;
   onOpen: (index: number) => void;
 }) => (
   <Pressable
@@ -124,9 +129,9 @@ const Pic = ({
     accessibilityRole="imagebutton"
     accessibilityLabel={`Open photo ${index + 1} of ${total}`}
   >
-    <Image
-      source={{ uri }}
-      contentFit="cover"
+    <PlacePhoto
+      uri={uri}
+      category={category}
       transition={250}
       style={{
         width: w,
@@ -141,11 +146,13 @@ const Pic = ({
 // Bento rows: [1 big + 2 stacked] → [2 side by side] → [1 wide]. The big row flips sides each cycle.
 function Bento({
   images,
+  category,
   width,
   baseDelay,
   onOpen,
 }: {
   images: string[];
+  category: string;
   width: number;
   baseDelay: number;
   onOpen: (index: number) => void;
@@ -153,7 +160,7 @@ function Bento({
   const rows: ReactElement[] = [];
   // Photo k of the place, sized for its slot in the grid
   const pic = (k: number, w: number, h: number) => (
-    <Pic uri={images[k]} w={w} h={h} index={k} total={images.length} onOpen={onOpen} />
+    <Pic uri={images[k]} w={w} h={h} index={k} total={images.length} category={category} onOpen={onOpen} />
   );
   const order = ["hero", "pair", "wide"] as const;
   const add = (el: ReactElement) =>
@@ -484,7 +491,7 @@ function DetailsList({
       label: "Amenities",
       body: (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {place.amenities.map((key) => {
+          {knownAmenities(place.amenities).map((key) => {
             const a = amenityCatalog[key];
             return (
               <View
@@ -617,6 +624,7 @@ function DetailsList({
 
 export default function PlaceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { getPlace } = usePlaces();
   const place = getPlace(id);
   const t = useTheme();
   const router = useRouter();
@@ -684,7 +692,28 @@ export default function PlaceScreen() {
     pickRef.current = pick;
   });
 
-  if (!place) return null;
+  // The owner removed this place (or the link is old): say so plainly and offer a way back.
+  if (!place) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: t.background,
+          justifyContent: "center",
+          padding: 24,
+          gap: 24,
+        }}
+      >
+        <Text style={[type.body, { color: t.text, textAlign: "center" }]}>
+          This place is no longer on E-Laag.
+        </Text>
+        <PrimaryButton
+          label="BACK"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+        />
+      </View>
+    );
+  }
 
   const spacerH = height * SPACER;
   const fadeH = height * FADE;
@@ -713,9 +742,9 @@ export default function PlaceScreen() {
           <Animated.View
             style={[StyleSheet.absoluteFill, { transform: [{ scale }] }]}
           >
-            <Image
-              source={{ uri: place.images[slide] }}
-              contentFit="cover"
+            <PlacePhoto
+              uri={place.images[slide]}
+              category={place.category}
               transition={900}
               style={StyleSheet.absoluteFill}
             />
@@ -827,6 +856,7 @@ export default function PlaceScreen() {
           {tab === "images" ? (
             <Bento
               images={place.images}
+              category={place.category}
               width={inner}
               baseDelay={baseDelay}
               onOpen={setViewer}

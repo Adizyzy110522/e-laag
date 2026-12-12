@@ -1,37 +1,20 @@
 import type { ComponentProps } from "react";
 import type { MaterialCommunityIcons } from "@expo/vector-icons";
+import { AMENITY_ICONS, AMENITY_KEYS, AMENITY_LABELS, type AmenityKey } from "../../../shared/places";
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>["name"];
+export type { AmenityKey };
 
-// The fixed set of amenities. The admin panel will let you tick these per place,
-// and the app shows each one with its icon.
-export type AmenityKey =
-  | "wifi"
-  | "restrooms"
-  | "parking"
-  | "pool"
-  | "cottages"
-  | "shower"
-  | "aircon"
-  | "videoke"
-  | "pets"
-  | "charging";
+// Every amenity the owner can tick in E-laag: Dev, with the same label and icon Dev shows.
+// The list itself lives in shared/places.ts so the two apps can never disagree.
+export const amenityCatalog = Object.fromEntries(
+  AMENITY_KEYS.map((k) => [k, { label: AMENITY_LABELS[k], icon: AMENITY_ICONS[k] as IconName }]),
+) as Record<AmenityKey, { label: string; icon: IconName }>;
 
-export const amenityCatalog: Record<
-  AmenityKey,
-  { label: string; icon: IconName }
-> = {
-  wifi: { label: "Wi-Fi", icon: "wifi" },
-  restrooms: { label: "Restrooms", icon: "toilet" },
-  parking: { label: "Parking", icon: "parking" },
-  pool: { label: "Swimming pool", icon: "pool" },
-  cottages: { label: "Cottages", icon: "tent" },
-  shower: { label: "Showers", icon: "shower" },
-  aircon: { label: "Air-conditioned", icon: "air-conditioner" },
-  videoke: { label: "Videoke", icon: "microphone-variant" },
-  pets: { label: "Pet friendly", icon: "paw" },
-  charging: { label: "Charging", icon: "power-plug-outline" },
-};
+// Keeps only the amenities this version of the app knows how to show. A newer backend could
+// send one we've never heard of; skipping it beats showing a broken tile.
+export const knownAmenities = (keys: string[]): AmenityKey[] =>
+  keys.filter((k): k is AmenityKey => k in amenityCatalog);
 
 // Nature icon for nature spots, building icon for everything else
 export const typeIcon = (category: string): IconName =>

@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
+import { PlacePhoto } from "./PlacePhoto";
 import { Feather } from "@expo/vector-icons";
 import {
   fonts,
@@ -69,10 +70,9 @@ export function Card({
     >
       {list.length ? (
         <>
-          <Image
-            source={{ uri: list[i % list.length] }}
+          <PlacePhoto
+            uri={list[i % list.length]}
             style={StyleSheet.absoluteFill}
-            contentFit="cover"
             transition={800}
           />
           <LinearGradient

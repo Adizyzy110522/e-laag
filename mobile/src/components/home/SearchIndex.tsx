@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, type, useTheme } from "../../theme/brand";
-import { areas, places } from "../../data/mock";
+import { areas } from "../../data/mock";
+import { usePlaces } from "../../data/places";
 import { searchIndex } from "../../data/search";
 
 const PAD = 32;
@@ -24,6 +25,7 @@ export function SearchIndex({
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const { places } = usePlaces();
   const rows = useMemo<Row[]>(() => {
     const r = searchIndex(q, areas, places);
     const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
@@ -31,7 +33,7 @@ export function SearchIndex({
       ...r.areas.map((a): Row => ({ kind: "area", id: a.id, name: a.name })),
       ...r.places.map((p): Row => ({ kind: "place", id: p.id, name: p.name, sub: `${p.category} · ${areaName(p.areaId)}` })),
     ];
-  }, [q]);
+  }, [q, places]);
 
   return (
     <FlatList
