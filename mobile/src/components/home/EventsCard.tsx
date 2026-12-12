@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { fonts, motion, palette, radius, type } from "../../theme/brand";
+import { fonts, motion, palette, radius, type, useTheme } from "../../theme/brand";
 import { cardLabel, cardWhen } from "../../data/events";
 import type { Event } from "../../../../shared/events";
 import { PlacePhoto } from "../PlacePhoto";
@@ -12,11 +12,11 @@ import { dragClaims } from "./Carousel";
 export const EVENTS = {
   intervalMs: 5000, // how long each event stays before the next fades in
   fadeMs: 600, // the crossfade between two events
-  inMs: 650, // the card fading up into place, alongside the carousel's entry
-  outMs: 250, // the card fading down out of view (quick, so the lifting search bar never meets it)
-  rise: 12, // how far below its spot the card starts, and sinks to as it leaves
-  cardH: 160, // the carousel's card height, so the two read as a pair
-  sideInset: 20, // how far the banner sits in from each side of the screen
+  inMs: 650, // the card fading down into place, alongside the carousel's entry
+  outMs: 250, // the card fading up out of view
+  rise: 12, // how far above its spot the card starts, and drifts back up to as it leaves
+  cardH: 240, // the tallest the card grows (Home gives it the space it has, up to this)
+  headingH: 26, // a heading above the card ("What's on"), and the space under it
   minH: 96, // below this the screen is too short, and Home leaves the card out
   settleMs: 300, // after a swipe, the slide gliding the rest of the way (or back)
 } as const;
@@ -60,8 +60,8 @@ function Slide({ e, where, label }: { e: Event; where: string; label: string }) 
 
 /**
  * A card that stays in one place and slideshows through Home's events (today's, or the ones coming up): every
- * few seconds the next event fades in on top, then takes over. It fades up into place when
- * `visible` turns on (after `delayMs`, if any) and down out of view when it turns off; the slideshow
+ * few seconds the next event fades in on top, then takes over. It fades down into place when
+ * `visible` turns on (after `delayMs`, if any) and up out of view when it turns off; the slideshow
  * only runs while it's visible. Tapping it hands the showing event to `onPick`.
  *
  * It can also be swiped sideways: the events slide under the finger, and on
@@ -74,6 +74,7 @@ export function EventsCard({
   visible,
   delayMs = 0,
   height,
+  heading,
   opacity,
   onPick,
 }: {
@@ -81,11 +82,15 @@ export function EventsCard({
   areaName: (areaId: string) => string;
   visible: boolean;
   delayMs?: number;
+  /** The card's own height; a heading, if any, sits above it. */
   height: number;
+  /** A small label above the card that moves and fades with it. */
+  heading?: string;
   /** Home's own exit/return fade, multiplied in. */
   opacity?: Animated.WithAnimatedValue<number>;
   onPick: (e: Event) => void;
 }) {
+  const t = useTheme();
   const [index, setIndex] = useState(0);
   const [coming, setComing] = useState<number | null>(null); // the event fading in on top
   const show = useRef(new Animated.Value(0)).current;
@@ -143,7 +148,7 @@ export function EventsCard({
     if (covers.length) Image.prefetch(covers, "disk");
   }, [events]);
 
-  // Fade the whole card up into place (after any delay), or down out of view
+  // Fade the whole card down into place (after any delay), or up out of view
   useEffect(() => {
     const rise = Animated.timing(show, { toValue: 1, duration: EVENTS.inMs, easing: motion.ease, useNativeDriver: true });
     const anim = visible
@@ -192,13 +197,18 @@ export function EventsCard({
       importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
       accessibilityElementsHidden={!visible}
       style={{
-        height,
+        height: height + (heading ? EVENTS.headingH : 0),
         opacity: Animated.multiply(show, opacity ?? 1),
-        // the same value moves it: up from a little below as it fades in, back down as it fades out
-        transform: [{ translateY: show.interpolate({ inputRange: [0, 1], outputRange: [EVENTS.rise, 0] }) }],
+        // the same value moves it: down from a little above as it fades in, back up as it fades out
+        transform: [{ translateY: show.interpolate({ inputRange: [0, 1], outputRange: [-EVENTS.rise, 0] }) }],
       }}
       {...pan.panHandlers}
     >
+      {heading ? (
+        <Text numberOfLines={1} style={[type.label, s.heading, { color: t.textSecondary }]}>
+          {heading}
+        </Text>
+      ) : null}
       <Pressable
         testID="events-card"
         pointerEvents={visible ? "auto" : "none"}
@@ -207,7 +217,7 @@ export function EventsCard({
         // a tap while a swipe is still gliding opens the event that's arriving
         onPress={() => onPick(events[landing.current ?? i] ?? e)}
         onLayout={(ev) => setCardW(ev.nativeEvent.layout.width)}
-        style={({ pressed }) => [s.card, pressed && { opacity: 0.9, transform: [{ scale: 0.985 }] }]}
+        style={({ pressed }) => [s.card, { height }, pressed && { opacity: 0.9, transform: [{ scale: 0.985 }] }]}
       >
         {/* The current slide always stays mounted (Android drops a touch whose view
             disappears), and while dragging its neighbours sit on either side */}
@@ -242,8 +252,8 @@ export function EventsCard({
 
 const s = StyleSheet.create({
   slide: { backgroundColor: palette.inkSurface },
+  heading: { height: EVENTS.headingH - 10, marginBottom: 10 },
   card: {
-    flex: 1,
     borderRadius: radius.sm, // gently rounded, like the carousel's cards
     overflow: "hidden",
     backgroundColor: palette.inkSurface,

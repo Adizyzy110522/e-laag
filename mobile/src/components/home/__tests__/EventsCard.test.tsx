@@ -292,20 +292,26 @@ test("the banner has gently rounded corners and no side masks", async () => {
   expect(style).toEqual(expect.arrayContaining([expect.objectContaining({ borderRadius: 6 })]));
 });
 
-test("the banner is a bit taller now, like the carousel's cards", () => {
-  expect(EVENTS.cardH).toBe(160);
+test("the banner is the centrepiece of Home: it can grow up to 240 tall", () => {
+  expect(EVENTS.cardH).toBe(240);
 });
 
-// ---- intro and outro: a subtle fade up in, a fade down out ----
+test("a heading sits above the card and moves with it; the wrap's height counts both", async () => {
+  await render(<EventsCard events={three} areaName={areaName} visible height={200} heading="What's on" onPick={jest.fn()} />);
+  expect(screen.getByText("What's on")).toBeTruthy();
+  expect(wrapStyle().height).toBe(200 + EVENTS.headingH);
+});
+
+// ---- intro and outro: a subtle fade down into place, a fade up out ----
 const wrapStyle = () => {
   const { StyleSheet } = require("react-native");
   return StyleSheet.flatten(screen.getByTestId("events-card-wrap", { includeHiddenElements: true }).props.style);
 };
 const lift = () => (wrapStyle().transform as { translateY: number }[])[0].translateY;
 
-test("it fades up into place as soon as it's shown, with no wait", async () => {
+test("it fades down into place as soon as it's shown, with no wait", async () => {
   const r = await render(ui(three, false));
-  expect(lift()).toBe(EVENTS.rise); // waiting a little below its spot
+  expect(lift()).toBe(-EVENTS.rise); // waiting a little above its spot
   expect(wrapStyle().opacity).toBe(0);
   await r.rerender(ui(three, true));
   await advance(EVENTS.inMs);
@@ -313,11 +319,11 @@ test("it fades up into place as soon as it's shown, with no wait", async () => {
   expect(wrapStyle().opacity).toBe(1);
 });
 
-test("it fades down out of view when hidden", async () => {
+test("it fades up out of view when hidden", async () => {
   const r = await render(ui(three, true));
   await advance(EVENTS.inMs);
   await r.rerender(ui(three, false));
   await advance(EVENTS.outMs);
-  expect(lift()).toBe(EVENTS.rise);
+  expect(lift()).toBe(-EVENTS.rise);
   expect(wrapStyle().opacity).toBe(0);
 });

@@ -35,11 +35,16 @@ Before writing Expo code, read the versioned docs at https://docs.expo.dev/versi
   - built-in `Animated` with `useNativeDriver: true`; no Reanimated;
   - `motion.ease` is `bezier(0.22,1,0.36,1)`, base 650 ms;
   - screens play an exit animation before they navigate (Home's `leave(go)`).
-- **Home choreography is tuned with the owner. Keep it.**
-  - Search bar intro, then the carousel enters.
-  - Show Areas: the carousel leaves as the bar lifts, then the cards rise.
-  - Close areas: the cards go, then the carousel enters as the bar settles.
-  - Typing: the bar rises, then the carousel leaves, then the live list.
+- **Home choreography is tuned with the owner. Keep it.** Layout (redesigned 2026-12-12), top to
+  bottom: municipal badges (left) and support/settings (right); greeting and search bar; the
+  events banner, centred; the carousel, just above the Show Areas handle.
+  - Search bar intro, then the carousel and the events banner enter together (the banner fades
+    down into place; it fades up when it leaves).
+  - Show Areas: the greeting and bar stay put; the carousel and banner leave, then the cards rise
+    below the bar.
+  - Close areas: the cards go, then the carousel and banner come back.
+  - Typing: the bar rises (a short hop now), then the carousel and banner leave, then the live
+    list. The badges step aside for the back arrow.
   - The carousel cuts off whole cards only, and its drift always restarts from 0 after a pause (a
     mid-lap restart crawls).
 - **Code comments** are plain, friendly English that explains the intent.

@@ -2,7 +2,9 @@ import type { AmenityKey } from "./catalog";
 import { dateKey } from "./events";
 import type { Event } from "../../../shared/events";
 
-export type Area = { id: string; name: string; image: string };
+// `logo` is the town's municipal logo, shown as its badge on Home. Optional: until a town has
+// one (Dev's Badges will set them), its badge shows a placeholder.
+export type Area = { id: string; name: string; image: string; logo?: string };
 
 export type PlaceType =
   | "Restobar"
