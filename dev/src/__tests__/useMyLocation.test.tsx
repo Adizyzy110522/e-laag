@@ -31,6 +31,32 @@ describe("useMyLocation", () => {
     expect(read()).toEqual(expect.objectContaining({ position: [124.79, 10.33], accuracyM: 12, lastFixAt: 5000 }));
   });
 
+  it("watches the way E-Laag does: its most precise mode, a fix every second", async () => {
+    loc.requestForegroundPermissionsAsync.mockResolvedValueOnce({ status: "granted", granted: true } as never);
+    await render(<Probe />);
+    await waitFor(() => expect(loc.watchPositionAsync).toHaveBeenCalled());
+    expect(loc.watchPositionAsync.mock.calls[0][0]).toEqual({
+      accuracy: Location.Accuracy.BestForNavigation,
+      timeInterval: 1000,
+      distanceInterval: 0,
+    });
+  });
+
+  it("with Wi-Fi and cell location off, asks Android once to turn it on (as E-Laag does)", async () => {
+    loc.requestForegroundPermissionsAsync.mockResolvedValueOnce({ status: "granted", granted: true } as never);
+    loc.getProviderStatusAsync.mockResolvedValueOnce({ networkAvailable: false } as never);
+    await render(<Probe />);
+    await waitFor(() => expect(loc.enableNetworkProviderAsync).toHaveBeenCalledTimes(1));
+  });
+
+  it("with it already on, doesn't ask", async () => {
+    loc.requestForegroundPermissionsAsync.mockResolvedValueOnce({ status: "granted", granted: true } as never);
+    await render(<Probe />);
+    await waitFor(() => expect(loc.watchPositionAsync).toHaveBeenCalled());
+    await act(async () => {});
+    expect(loc.enableNetworkProviderAsync).not.toHaveBeenCalled();
+  });
+
   it("refused: nothing at all, and no watching", async () => {
     await render(<Probe />);
     await waitFor(() => expect(loc.requestForegroundPermissionsAsync).toHaveBeenCalled());
