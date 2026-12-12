@@ -45,11 +45,24 @@ describe("photos", () => {
     expect((await upload(JPEG, null)).status).toBe(401);
   });
 
-  it("refuses something that isn't a JPEG", async () => {
-    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0]);
+  // Logos are PNG so their see-through backgrounds survive.
+  it("uploads a PNG and serves it back as a PNG", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
     const res = await upload(png, await signIn());
+    expect(res.status).toBe(201);
+    const url = ((await res.json()) as { url: string }).url;
+    expect(url).toMatch(/^https:\/\/api\.test\/v1\/photos\/\d{13}-[a-z0-9]{8}\.png$/);
+    const back = await call(new URL(url).pathname);
+    expect(back.status).toBe(200);
+    expect(back.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await back.arrayBuffer())).toEqual(png);
+  });
+
+  it("refuses something that isn't a JPEG or a PNG", async () => {
+    const gif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0, 0]);
+    const res = await upload(gif, await signIn());
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "not_jpeg" });
+    expect(await res.json()).toEqual({ error: "not_image" });
   });
 
   it("refuses a photo over 2 MB", async () => {

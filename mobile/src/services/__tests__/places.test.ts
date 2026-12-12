@@ -1,6 +1,6 @@
 import { places as samples } from "../../data/mock";
 import { API_URL } from "../api";
-import { cleanEventList, cleanPlaceList, fetchContent, fetchVersion, isPlaceList } from "../places";
+import { cleanBadges, cleanEventList, cleanPlaceList, fetchContent, fetchVersion, isPlaceList } from "../places";
 import type { Event } from "../../../../shared/events";
 
 const fiesta: Event = {
@@ -41,8 +41,14 @@ describe("fetchVersion", () => {
 describe("fetchContent", () => {
   it("returns the version, places and events from one request", async () => {
     const { fn, calls } = fakeFetch(200, { version: 3, places: samples, events: [fiesta] });
-    await expect(fetchContent(fn)).resolves.toEqual({ version: 3, places: samples, events: [fiesta] });
+    await expect(fetchContent(fn)).resolves.toEqual({ version: 3, places: samples, events: [fiesta], badges: [] });
     expect(calls).toEqual([`${API_URL}/v1/content`]);
+  });
+
+  it("includes the badges, cleaned", async () => {
+    const badges = [{ areaId: "bato", shown: false, logo: "https://api.test/v1/photos/1-a.png" }, { areaId: 7 }];
+    const { fn } = fakeFetch(200, { version: 3, places: samples, events: [], badges });
+    expect((await fetchContent(fn)).badges).toEqual([badges[0]]);
   });
 
   it("cleans both lists, leaving out what can't be shown", async () => {
@@ -129,5 +135,29 @@ describe("cleanEventList", () => {
   it("returns null for something that isn't a list", () => {
     expect(cleanEventList("x")).toBeNull();
     expect(cleanEventList(undefined)).toBeNull();
+  });
+});
+
+describe("cleanBadges", () => {
+  it("keeps good badges in order, dropping broken ones and bad logos", () => {
+    expect(
+      cleanBadges([
+        { areaId: "hilongos", shown: true, logo: "https://x/l.png" },
+        { areaId: "bato", shown: "yes" },
+        { shown: true },
+        { areaId: "matalom", shown: false, logo: 5 },
+        { areaId: "tacloban", shown: true },
+      ]),
+    ).toEqual([
+      { areaId: "hilongos", shown: true, logo: "https://x/l.png" },
+      { areaId: "matalom", shown: false },
+      // A town this app doesn't know yet is kept; Home simply has no area for it.
+      { areaId: "tacloban", shown: true },
+    ]);
+  });
+
+  it("treats anything that isn't a list as no badges saved", () => {
+    expect(cleanBadges(undefined)).toEqual([]);
+    expect(cleanBadges({})).toEqual([]);
   });
 });

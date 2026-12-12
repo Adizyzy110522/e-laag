@@ -166,3 +166,34 @@ describe("local events", () => {
     expect((await createLocalApi(kv).listEvents()).events).toHaveLength(3);
   });
 });
+
+describe("local badges", () => {
+  it("starts with every town shown, in the usual order", async () => {
+    const api = createLocalApi(memoryKV());
+    const { badges } = await api.listBadges();
+    expect(badges).toEqual([
+      { areaId: "matalom", shown: true },
+      { areaId: "bato", shown: true },
+      { areaId: "hilongos", shown: true },
+    ]);
+  });
+
+  it("saves the list on the phone and bumps the version", async () => {
+    const kv = memoryKV();
+    const api = createLocalApi(kv);
+    const { version } = await api.listBadges();
+    const badges = [
+      { areaId: "bato", shown: false, logo: "file:///photos/logo.png" },
+      { areaId: "hilongos", shown: true },
+      { areaId: "matalom", shown: true },
+    ];
+    await expect(api.saveBadges(badges)).resolves.toEqual({ version: version + 1, badges });
+    // A fresh start reads the same list back from the phone.
+    await expect(createLocalApi(kv).listBadges()).resolves.toEqual({ version: version + 1, badges });
+  });
+
+  it("refuses a list missing a town", async () => {
+    const api = createLocalApi(memoryKV());
+    await expect(api.saveBadges([{ areaId: "bato", shown: true }])).rejects.toMatchObject({ kind: "invalid" });
+  });
+});

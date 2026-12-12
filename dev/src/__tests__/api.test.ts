@@ -167,6 +167,37 @@ describe("createApi", () => {
     expect((await failure(api(fakeFetch(401, { error: "unauthorized" }).fn).uploadPhoto("file:///p.jpg"))).kind).toBe("unauthorized");
     expect((await failure(api(fakeFetch(413, { error: "too_large" }).fn).uploadPhoto("file:///p.jpg"))).kind).toBe("invalid");
     expect((await failure(api(fakeFetch(400, { error: "not_jpeg" }).fn).uploadPhoto("file:///p.jpg"))).kind).toBe("invalid");
+    expect((await failure(api(fakeFetch(400, { error: "not_image" }).fn).uploadPhoto("file:///p.jpg"))).kind).toBe("invalid");
+  });
+
+  it("uploadPhoto labels a PNG logo as a PNG", async () => {
+    const { fn, calls } = fakeFetch(201, { url: "https://api.test/v1/photos/1-abcdefgh.png" });
+    await api(fn).uploadPhoto("file:///photos/logo.png");
+    expect((calls[0].init.headers as Record<string, string>)["Content-Type"]).toBe("image/png");
+  });
+
+  it("listBadges reads the badges for anyone", async () => {
+    const reply = { version: 7, badges: [{ areaId: "bato", shown: true }] };
+    const { fn, calls } = fakeFetch(200, reply);
+    await expect(api(fn, null).listBadges()).resolves.toEqual(reply);
+    expect(calls[0].url).toBe(`${BASE}/v1/badges`);
+  });
+
+  it("saveBadges sends the whole list, signed in", async () => {
+    const badges = [{ areaId: "bato", shown: false, logo: "https://api.test/v1/photos/1-abcdefgh.png" }];
+    const { fn, calls } = fakeFetch(200, { version: 8, badges });
+    await expect(api(fn).saveBadges(badges)).resolves.toEqual({ version: 8, badges });
+    expect(calls[0].url).toBe(`${BASE}/v1/badges`);
+    expect(calls[0].init.method).toBe("PUT");
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer tkn");
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ badges });
+  });
+
+  it("saveBadges refuses a logo still on the phone, without calling the backend", async () => {
+    const { fn, calls } = fakeFetch(200, {});
+    const err = await failure(api(fn).saveBadges([{ areaId: "bato", shown: true, logo: "file:///photos/l.png" }]));
+    expect(err.kind).toBe("invalid");
+    expect(calls).toHaveLength(0);
   });
 
   it("photo uploads get a minute before giving up, not the usual 15 seconds", async () => {

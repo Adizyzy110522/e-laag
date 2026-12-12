@@ -33,6 +33,8 @@ describe("Home", () => {
     expect(router.push).toHaveBeenLastCalledWith("/inquiries");
     await fireEvent.press(screen.getByTestId("card-events"));
     expect(router.push).toHaveBeenLastCalledWith("/events");
+    await fireEvent.press(screen.getByTestId("card-badges"));
+    expect(router.push).toHaveBeenLastCalledWith("/badges");
   });
 
   it("lists places with the most recently changed first; tapping one opens it", async () => {

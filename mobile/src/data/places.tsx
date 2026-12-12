@@ -2,9 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from "react-native";
 import type { Place } from "./mock";
 import type { Event } from "../../../shared/events";
+import type { Badge } from "../../../shared/badges";
 import bundled from "./bundled-places.json";
 import bundledEvents from "./bundled-events.json";
-import { cleanEventList, cleanPlaceList, fetchContent, fetchVersion, type Content } from "../services/places";
+import bundledBadges from "./bundled-badges.json";
+import { cleanBadges, cleanEventList, cleanPlaceList, fetchContent, fetchVersion, type Content } from "../services/places";
 
 // Where the phone keeps its last good copy of the places and events.
 const KEY = "elaag-content";
@@ -25,6 +27,8 @@ export type PlaceFetchers = {
 type PlacesValue = {
   places: Place[];
   events: Event[];
+  /** The town badges the owner set in Dev; empty until any are saved. */
+  badges: Badge[];
   getPlace(id?: string): Place | undefined;
   getEvent(id?: string): Event | undefined;
   version: number;
@@ -33,20 +37,24 @@ type PlacesValue = {
 };
 
 // Tidies anything that claims to be saved or downloaded content; null when it isn't.
+// Badges are optional: a copy saved before badges existed just has none.
 function cleanContent(v: unknown): Content | null {
   const list = cleanPlaceList(v);
   const events = cleanEventList((v as { events?: unknown } | null)?.events);
-  return list && events ? { version: list.version, places: list.places, events } : null;
+  const badges = cleanBadges((v as { badges?: unknown } | null)?.badges);
+  return list && events ? { version: list.version, places: list.places, events, badges } : null;
 }
 
-// The places and events that ship inside the app, so the very first launch works with no
-// signal. They get the same tidy-up as anything from the network. If the two files weren't
+// The places, events and badges that ship inside the app, so the very first launch works with
+// no signal. They get the same tidy-up as anything from the network. If the files weren't
 // saved from the same version, the snapshot counts as version 0 so the first check online
 // downloads everything fresh.
 const snapshot: Content = (() => {
   const list = cleanPlaceList(bundled) ?? { version: 0, places: [] };
   const events = cleanEventList(bundledEvents.events) ?? [];
-  return { version: bundledEvents.version === list.version ? list.version : 0, places: list.places, events };
+  const badges = cleanBadges(bundledBadges.badges);
+  const agree = bundledEvents.version === list.version && bundledBadges.version === list.version;
+  return { version: agree ? list.version : 0, places: list.places, events, badges };
 })();
 
 const findIn =
@@ -57,6 +65,7 @@ const findIn =
 const valueOf = (c: Content, refresh: PlacesValue["refresh"]): PlacesValue => ({
   places: c.places,
   events: c.events,
+  badges: c.badges,
   getPlace: findIn(c.places),
   getEvent: findIn(c.events),
   version: c.version,
@@ -106,7 +115,7 @@ function startingContent(store: PlaceStore): Content {
   if (saved && saved.version >= snapshot.version) return saved;
   if (!saved) {
     const legacy = cleanPlaceList(read(store, LEGACY_KEY));
-    if (legacy && legacy.version >= snapshot.version) return { version: 0, places: legacy.places, events: snapshot.events };
+    if (legacy && legacy.version >= snapshot.version) return { version: 0, places: legacy.places, events: snapshot.events, badges: snapshot.badges };
   }
   return snapshot;
 }

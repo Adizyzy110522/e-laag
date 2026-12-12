@@ -27,6 +27,7 @@ import { AreasHandle } from "../src/components/home/AreasHandle";
 import { SearchIndex } from "../src/components/home/SearchIndex";
 import { EventsCard, EVENTS } from "../src/components/home/EventsCard";
 import { Badges } from "../src/components/home/Badges";
+import { badgeAreas } from "../src/data/badges";
 
 // Later these come from the admin panel. Add as many as you like.
 const phrases = [
@@ -96,7 +97,9 @@ export default function Home() {
     setModeState(m);
   }, []);
   const [introSettled, setIntroSettled] = useState(false); // the search bar's own intro is done
-  const { places, events } = usePlaces();
+  const { places, events, badges } = usePlaces();
+  // The town badges as the owner set them in Dev: order, hidden ones left out, logos.
+  const badgeRow = useMemo(() => badgeAreas(areas, badges), [badges]);
   // Events on today, or (when nothing is on) the ones coming up in the next 30 days. The day is
   // looked at again whenever Home is shown, so a new day is picked up; fresh events from the
   // backend are picked up straight away.
@@ -654,7 +657,7 @@ export default function Home() {
           opacity: Animated.multiply(ctlOpacity, idleOnly),
         }}
       >
-        <Badges areas={areas} />
+        <Badges areas={badgeRow} />
       </Animated.View>
 
       <Animated.View

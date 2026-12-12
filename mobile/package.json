@@ -58,7 +58,8 @@
     "moduleNameMapper": {
       "\\.(pmtiles|mbtiles|bin|pbf)$": "<rootDir>/test/assetStub.js",
       "bundled-places\\.json$": "<rootDir>/test/bundledPlacesStub.js",
-      "bundled-events\\.json$": "<rootDir>/test/bundledEventsStub.js"
+      "bundled-events\\.json$": "<rootDir>/test/bundledEventsStub.js",
+      "bundled-badges\\.json$": "<rootDir>/test/bundledBadgesStub.js"
     },
     "testTimeout": 15000
   }

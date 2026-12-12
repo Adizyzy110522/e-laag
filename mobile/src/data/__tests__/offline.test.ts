@@ -62,3 +62,15 @@ it("saves event photos and activity photos too, each once", async () => {
   expect(seen).toEqual(["1", "2", "e1", "a1"]);
   expect(result).toEqual({ saved: 4, failed: 0 });
 });
+
+it("saves the town logos too, each once", async () => {
+  const urls: string[] = [];
+  await saveAllPhotos(
+    [place("x", ["p1"])],
+    async (u) => (urls.push(u), true),
+    () => {},
+    [],
+    ["l1", "p1", "l2"],
+  );
+  expect(urls).toEqual(["p1", "l1", "l2"]);
+});

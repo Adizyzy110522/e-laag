@@ -40,3 +40,11 @@ test("no towns, no badges", async () => {
   const r = await render(<Badges areas={[]} />);
   expect(r.toJSON()).toBeNull();
 });
+
+// Logos are PNGs that may have see-through backgrounds, so nothing is painted behind them.
+test("a badge with a logo has no Carmine fill behind it", async () => {
+  await render(<Badges areas={[area("Matalom"), area("Bato", "https://img/bato-seal.png")]} />);
+  const fill = (id: string) => StyleSheet.flatten(screen.getByTestId(`badge-${id}`).props.style).backgroundColor;
+  expect(fill("matalom")).toBe("#B72133");
+  expect(fill("bato")).toBe("transparent");
+});

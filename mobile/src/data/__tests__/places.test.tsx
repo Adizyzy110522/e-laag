@@ -3,6 +3,7 @@ import { AppState, Text } from "react-native";
 import { PlacesProvider, usePlaces, type PlaceStore, type PlaceFetchers } from "../places";
 import { places as samplePlaces, type Place } from "../mock";
 import type { Event } from "../../../../shared/events";
+import type { Badge } from "../../../../shared/badges";
 
 // A tiny in-memory stand-in for the phone's key-value store. `initial` is what's saved under
 // "elaag-content"; `legacy` is an old "elaag-places" copy from before events.
@@ -34,7 +35,7 @@ const event = (id: string, title = id): Event => ({
   sponsors: [],
 });
 
-function fakeFetchers(version: number, list: Place[], events: Event[] = []): PlaceFetchers & { versionCalls: number; placeCalls: number } {
+function fakeFetchers(version: number, list: Place[], events: Event[] = [], badges: Badge[] = []): PlaceFetchers & { versionCalls: number; placeCalls: number } {
   const f = {
     versionCalls: 0,
     placeCalls: 0,
@@ -44,7 +45,7 @@ function fakeFetchers(version: number, list: Place[], events: Event[] = []): Pla
     },
     fetchContent: async () => {
       f.placeCalls++;
-      return { version, places: list, events };
+      return { version, places: list, events, badges };
     },
   };
   return f;
@@ -103,6 +104,24 @@ describe("usePlaces", () => {
     expect(latest.places.map((p) => p.name)).toEqual(["Good"]);
   });
 
+  it("a saved copy from before badges still loads, with no badges saved", async () => {
+    const store = fakeStore(JSON.stringify({ version: 9, places: [one("x", "Saved")], events: [] }));
+    await mount(store, fakeFetchers(9, []));
+    expect(latest.places.map((p) => p.name)).toEqual(["Saved"]);
+    expect(latest.badges).toEqual([]);
+  });
+
+  it("downloads, keeps and saves the badges with everything else", async () => {
+    const store = fakeStore();
+    const badges = [{ areaId: "bato", shown: false }];
+    await mount(store, fakeFetchers(5, [one("n", "New")], [], badges));
+    expect(latest.badges).toEqual(badges);
+    expect(JSON.parse(store.saved!)).toMatchObject({ version: 5, badges });
+    // And a fresh start reads them back from the phone.
+    await mount(store, fakeFetchers(5, []));
+    expect(latest.badges).toEqual(badges);
+  });
+
   it("swaps in and saves a newer server list", async () => {
     const store = fakeStore();
     await mount(store, fakeFetchers(5, [one("n", "New")], [event("f", "Fiesta")]));
@@ -154,7 +173,7 @@ describe("usePlaces", () => {
     let version = 0;
     const f: PlaceFetchers = {
       fetchVersion: async () => version,
-      fetchContent: async () => ({ version, places: [one("f", "Fresh")], events: [event("e", "Fresh fiesta")] }),
+      fetchContent: async () => ({ version, places: [one("f", "Fresh")], events: [event("e", "Fresh fiesta")], badges: [] }),
     };
     await mount(fakeStore(), f);
     version = 2;

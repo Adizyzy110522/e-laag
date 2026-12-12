@@ -33,7 +33,8 @@ export function Badges({ areas }: { areas: Area[] }) {
           testID={`badge-${a.id}`}
           style={[
             s.badge,
-            { backgroundColor: t.accent },
+            // logos are PNGs that may be see-through, so only the placeholder gets the Carmine fill
+            { backgroundColor: a.logo ? "transparent" : t.accent },
             { marginLeft: i === 0 ? 0 : stacked ? -BADGES.overlap : BADGES.gap },
             // stacked badges get a ring in the page colour, so each one reads apart from the next
             stacked && { borderWidth: 2, borderColor: t.background },

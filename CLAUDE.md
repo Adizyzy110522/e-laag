@@ -37,7 +37,8 @@ Before writing Expo code, read the versioned docs at https://docs.expo.dev/versi
   - screens play an exit animation before they navigate (Home's `leave(go)`).
 - **Home choreography is tuned with the owner. Keep it.** Layout (redesigned 2026-12-12), top to
   bottom: municipal badges (left) and support/settings (right); greeting and search bar; the
-  events banner, centred; the carousel, just above the Show Areas handle.
+  events banner, centred; the carousel, just above the Show Areas handle. The badges' logos,
+  show/hide and order are set in Dev's Badges screen.
   - Search bar intro, then the carousel and the events banner enter together (the banner fades
     down into place; it fades up when it leaves).
   - Show Areas: the greeting and bar stay put; the carousel and banner leave, then the cards rise

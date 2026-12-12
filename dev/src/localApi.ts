@@ -4,8 +4,9 @@
 // backend later changes nothing for the screens.
 import { validatePlace, type Place, type PlaceInput } from "../../shared/places";
 import { validateEvent, type Event, type EventInput } from "../../shared/events";
+import { resolveBadges, validateBadges, type Badge } from "../../shared/badges";
 import { newEventId, newPlaceId } from "../../shared/ids";
-import { ApiError, type Api, type EventList, type Inquiry, type PlaceList } from "./api";
+import { ApiError, type Api, type BadgeList, type EventList, type Inquiry, type PlaceList } from "./api";
 import seedPlaces from "./seed/places.json";
 import seedEvents from "./seed/events.json";
 import { sampleInquiries } from "./seed/inquiries";
@@ -18,6 +19,8 @@ type Data = {
   events: Event[];
   changedAt: Record<string, number>;
   inquiries: Inquiry[];
+  /** Missing in copies saved before badges existed; that means nothing saved yet. */
+  badges?: Badge[];
 };
 
 const KEY = "elaag-dev-local-data";
@@ -139,6 +142,19 @@ export function createLocalApi(store: KV = phoneKV()): Api {
       const d = await load();
       if (!d.events.some((e) => e.id === id)) throw new ApiError("not_found");
       await change((x) => ({ ...x, version: x.version + 1, events: x.events.filter((e) => e.id !== id) }));
+    },
+    listBadges: async (): Promise<BadgeList> => {
+      const d = await load();
+      return { version: d.version, badges: resolveBadges(d.badges ?? []) };
+    },
+    saveBadges: async (list: Badge[]): Promise<BadgeList> => {
+      // Logos stay on this phone in local mode, so only the rest of each badge is checked.
+      const result = validateBadges(list.map(({ logo: _logo, ...b }) => b));
+      if (!result.ok) throw new ApiError("invalid", result.errors);
+      const logos = new Map(list.map((b) => [b.areaId, b.logo]));
+      const badges = result.badges.map((b) => (logos.get(b.areaId) ? { ...b, logo: logos.get(b.areaId) as string } : b));
+      const d = await change((x) => ({ ...x, version: x.version + 1, badges }));
+      return { version: d.version, badges };
     },
     // In local mode photos stay on this phone, so "uploading" keeps the phone address.
     uploadPhoto: async (uri: string) => uri,

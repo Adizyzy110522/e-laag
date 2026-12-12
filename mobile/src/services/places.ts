@@ -1,11 +1,12 @@
 import type { Place } from "../data/mock";
 import { AMENITY_KEYS, validatePlace } from "../../../shared/places";
 import { validateEvent, type Event } from "../../../shared/events";
+import type { Badge } from "../../../shared/badges";
 import { API_URL } from "./api";
 
 export type PlaceList = { version: number; places: Place[] };
 /** Everything E-Laag shows, all from the same backend version. */
-export type Content = { version: number; places: Place[]; events: Event[] };
+export type Content = { version: number; places: Place[]; events: Event[]; badges: Badge[] };
 
 const TIMEOUT_MS = 10_000;
 
@@ -65,6 +66,21 @@ export function cleanEventList(v: unknown): Event[] | null {
   return clean;
 }
 
+// Tidies the badges (the town logos on Home): a broken one is left out on its own, and
+// anything that isn't a list counts as "nothing saved yet", which shows every town's initial.
+// That also covers a saved copy from before badges existed.
+export function cleanBadges(v: unknown): Badge[] {
+  if (!Array.isArray(v)) return [];
+  const clean: Badge[] = [];
+  for (const raw of v) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const { areaId, shown, logo } = raw as Record<string, unknown>;
+    if (typeof areaId !== "string" || !areaId || typeof shown !== "boolean") continue;
+    clean.push(typeof logo === "string" && logo ? { areaId, shown, logo } : { areaId, shown });
+  }
+  return clean;
+}
+
 // GETs one backend path as JSON, giving up after 10 seconds so weak signal can't hang it.
 async function getJson(path: string, doFetch: typeof fetch): Promise<unknown> {
   const controller = new AbortController();
@@ -86,11 +102,11 @@ export async function fetchVersion(doFetch: typeof fetch = fetch): Promise<numbe
   return body.version;
 }
 
-// Every place and event in one request, so the two always belong to the same version.
+// Every place, event and badge in one request, so the two always belong to the same version.
 export async function fetchContent(doFetch: typeof fetch = fetch): Promise<Content> {
   const body = await getJson("/v1/content", doFetch);
   const list = cleanPlaceList(body);
   const events = cleanEventList((body as { events?: unknown } | null)?.events);
   if (!list || !events) throw new Error("bad content");
-  return { version: list.version, places: list.places, events };
+  return { version: list.version, places: list.places, events, badges: cleanBadges((body as { badges?: unknown }).badges) };
 }

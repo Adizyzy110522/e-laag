@@ -249,6 +249,20 @@ test("search at the top, then the banner, then the carousel, with even space bet
   expect(above).toBeGreaterThanOrEqual(32);
 });
 
+test("the badges follow what the owner saved in Dev: order, hidden towns and logos", async () => {
+  const logo = "https://api.test/v1/photos/1700000000000-abcdefgh.png";
+  const badges = [
+    { areaId: "hilongos", shown: true, logo },
+    { areaId: "matalom", shown: false },
+    { areaId: "bato", shown: true },
+  ];
+  await render(withPlaces(places, <Home />, [], badges));
+  await settle();
+  const ids = screen.getAllByTestId(/^badge-(matalom|bato|hilongos)$/).map((n) => n.props.testID);
+  expect(ids).toEqual(["badge-hilongos", "badge-bato"]);
+  expect(JSON.stringify(screen.getByTestId("badge-logo-hilongos").props.source)).toContain(logo);
+});
+
 test("everything lines up on one side margin", async () => {
   await home();
   expect(styleOf("badges-wrap").left).toBe(20);

@@ -3,6 +3,7 @@
 import { File } from "expo-file-system";
 import type { Place, PlaceInput } from "../../shared/places";
 import type { Event, EventInput } from "../../shared/events";
+import type { Badge } from "../../shared/badges";
 
 export type ApiErrorKind =
   | "offline" // no connection, or no answer in time
@@ -33,6 +34,9 @@ export type PlaceList = { version: number; places: Place[]; changedAt?: Record<s
 // What the Events screens get from listEvents.
 export type EventList = { version: number; events: Event[] };
 
+// Every town's badge, in order, as the Badges screen gets it.
+export type BadgeList = { version: number; badges: Badge[] };
+
 export class ApiError extends Error {
   constructor(
     public kind: ApiErrorKind,
@@ -55,17 +59,17 @@ const UPLOAD_TIMEOUT_MS = 60_000;
 
 export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs = 15000 }: Options) {
   // Sends one request and returns the parsed JSON body, or throws an ApiError.
-  // `jpeg` sends raw photo bytes instead of a JSON body. `limitMs` overrides the usual timeout.
+  // `image` sends raw photo bytes instead of a JSON body. `limitMs` overrides the usual timeout.
   async function call<T>(
     method: string,
     path: string,
     body?: unknown,
     auth = false,
-    jpeg?: Uint8Array,
+    image?: { bytes: Uint8Array; type: string },
     limitMs = timeoutMs,
   ): Promise<T> {
     const headers: Record<string, string> = {};
-    if (jpeg) headers["Content-Type"] = "image/jpeg";
+    if (image) headers["Content-Type"] = image.type;
     else if (body !== undefined) headers["Content-Type"] = "application/json";
     if (auth) {
       const token = getToken();
@@ -82,7 +86,7 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
         method,
         headers,
         // expo/fetch accepts raw bytes; React Native's fetch types just don't list them.
-        body: (jpeg as unknown as BodyInit) ?? (body === undefined ? undefined : JSON.stringify(body)),
+        body: (image?.bytes as unknown as BodyInit) ?? (body === undefined ? undefined : JSON.stringify(body)),
         signal: controller.signal,
       });
     } catch {
@@ -102,7 +106,9 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
     switch (res.status) {
       case 400:
         if (data.error === "invalid") throw new ApiError("invalid", data.errors as Record<string, string>);
-        if (data.error === "not_jpeg") throw new ApiError("invalid", { images: "That photo isn't a JPEG." });
+        if (data.error === "not_jpeg" || data.error === "not_image") {
+          throw new ApiError("invalid", { images: "That picture isn't a JPEG or PNG." });
+        }
         throw new ApiError("server");
       case 413:
         throw new ApiError("invalid", { images: "That photo is too big to upload." });
@@ -168,11 +174,21 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
     setInquiryDone: async (id: string, done: boolean) => {
       await call("PUT", `/v1/inquiries/${encodeURIComponent(id)}`, { done }, true);
     },
+    listBadges: () => call<BadgeList>("GET", "/v1/badges"),
+    saveBadges: async (badges: Badge[]) => {
+      // Like photos: a logo still on this phone would be a broken picture for everyone.
+      if (badges.some((b) => b.logo !== undefined && !b.logo.startsWith("https://"))) {
+        throw new ApiError("invalid", { badges: "Some logos haven't uploaded yet. Please try saving again." });
+      }
+      return call<BadgeList>("PUT", "/v1/badges", { badges }, true);
+    },
     // Uploads one photo file (already shrunk) and returns the address everyone can load it from.
+    // Photos are JPEG; logos are PNG.
     uploadPhoto: async (uri: string) => {
       const bytes = await new File(uri).bytes();
+      const type = uri.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
       // A whole photo on weak mobile data can take a while, so uploads get a minute.
-      return (await call<{ url: string }>("POST", "/v1/photos", undefined, true, bytes, UPLOAD_TIMEOUT_MS)).url;
+      return (await call<{ url: string }>("POST", "/v1/photos", undefined, true, { bytes, type }, UPLOAD_TIMEOUT_MS)).url;
     },
   };
 }

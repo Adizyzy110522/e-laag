@@ -1,5 +1,6 @@
 // E-Laag's API. Anyone can read places; only the signed-in owner can change them.
 // Routing is a plain table of "METHOD path" → handler, to keep the Worker tiny.
+import { resolveBadges, validateBadges, type Badge } from "../../shared/badges";
 import { validateEvent, type EventInput } from "../../shared/events";
 import { newEventId } from "../../shared/ids";
 import { validateInquiry } from "../../shared/inquiries";
@@ -79,13 +80,23 @@ route("GET", "/v1/events", async (_req, env) => {
   return json({ version, events: toEvents(rows.results) });
 });
 
+// Saved badges in their order; resolveBadges fills in any town that was never saved.
+const selectBadges = (db: D1Database) => db.prepare("SELECT area_id, logo, shown FROM badges ORDER BY sort");
+const toBadges = (rows: unknown[]): Badge[] =>
+  resolveBadges(
+    (rows as { area_id: string; logo: string | null; shown: number }[]).map((r) =>
+      r.logo ? { areaId: r.area_id, shown: r.shown === 1, logo: r.logo } : { areaId: r.area_id, shown: r.shown === 1 },
+    ),
+  );
+
 // Everything E-Laag shows, read in one batch so places and events always belong to the
 // same version: a half-old, half-new download can't happen.
 route("GET", "/v1/content", async (_req, env) => {
-  const [meta, placeRows, eventRows] = await env.DB.batch([
+  const [meta, placeRows, eventRows, badgeRows] = await env.DB.batch([
     env.DB.prepare("SELECT value FROM meta WHERE key = 'version'"),
     env.DB.prepare("SELECT id, area_id, data FROM places ORDER BY rowid"),
     env.DB.prepare("SELECT id, area_id, data FROM events ORDER BY rowid"),
+    selectBadges(env.DB),
   ]);
   const version = Number((meta.results[0] as { value: string } | undefined)?.value ?? 0);
   const places = (placeRows.results as { id: string; area_id: string; data: string }[]).map((r) => ({
@@ -93,7 +104,7 @@ route("GET", "/v1/content", async (_req, env) => {
     areaId: r.area_id,
     ...JSON.parse(r.data),
   }));
-  return json({ version, places, events: toEvents(eventRows.results) });
+  return json({ version, places, events: toEvents(eventRows.results), badges: toBadges(badgeRows.results) });
 });
 
 // Reads a JSON body, or returns null if it isn't JSON.
@@ -341,7 +352,9 @@ route("DELETE", "/v1/events/:id", async (req, env, { id }) => {
 // The owner uploads JPEGs from Dev; anyone can view them. The bucket itself stays private.
 
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
-const PHOTO_KEY = /^\d{13}-[a-z0-9]{8}\.jpg$/;
+const PHOTO_KEY = /^\d{13}-[a-z0-9]{8}\.(jpg|png)$/;
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const typeOfKey = (key: string) => (key.endsWith(".png") ? "image/png" : "image/jpeg");
 
 // A place's current photo list, or null if there's no such place.
 async function imagesOf(db: D1Database, id: string): Promise<string[] | null> {
@@ -372,14 +385,15 @@ async function forgetPhotos(env: Env, keys: string[]): Promise<void> {
 route("POST", "/v1/photos", async (req, env) => {
   const denied = await denyUnlessOwner(req, env);
   if (denied) return denied;
-  // Trust the bytes, not the headers: measure the body and check the JPEG signature.
+  // Trust the bytes, not the headers: measure the body and check the file's signature.
+  // Photos are JPEG; logos are PNG so a see-through background stays see-through.
   const bytes = new Uint8Array(await req.arrayBuffer());
   if (bytes.byteLength > MAX_PHOTO_BYTES) return json({ error: "too_large" }, 413);
-  if (bytes.byteLength < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
-    return json({ error: "not_jpeg" }, 400);
-  }
-  const key = `${Date.now()}-${randomTag(8)}.jpg`;
-  await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: "image/jpeg" } });
+  const isJpeg = bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isPng = bytes.byteLength >= 8 && PNG_SIGNATURE.every((b, i) => bytes[i] === b);
+  if (!isJpeg && !isPng) return json({ error: "not_image" }, 400);
+  const key = `${Date.now()}-${randomTag(8)}.${isPng ? "png" : "jpg"}`;
+  await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: typeOfKey(key) } });
   return json({ url: `${new URL(req.url).origin}/v1/photos/${key}` }, 201);
 });
 
@@ -389,8 +403,47 @@ route("GET", "/v1/photos/:key", async (_req, env, { key }) => {
   const photo = await env.PHOTOS.get(key);
   if (!photo) return json({ error: "not_found" }, 404);
   return new Response(photo.body, {
-    headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable" },
+    headers: { "Content-Type": typeOfKey(key), "Cache-Control": "public, max-age=31536000, immutable" },
   });
+});
+
+// --- Badges ---
+// The municipal logos on E-Laag's Home. Dev saves the whole list at once: every town, in order.
+
+route("GET", "/v1/badges", async (_req, env) => {
+  const [meta, rows] = await env.DB.batch([selectVersion(env.DB), selectBadges(env.DB)]);
+  return json({ version: versionOf(meta), badges: toBadges(rows.results) });
+});
+
+route("PUT", "/v1/badges", async (req, env) => {
+  const denied = await denyUnlessOwner(req, env);
+  if (denied) return denied;
+  const body = await readJson(req);
+  if (body === null || typeof body !== "object") return json({ error: "bad_request" }, 400);
+  const check = validateBadges((body as { badges?: unknown }).badges);
+  if (!check.ok) return json({ error: "invalid", errors: check.errors }, 400);
+  const { badges } = check;
+  const old = await selectBadges(env.DB).all<{ logo: string | null }>();
+  // Replace the list and bump the version in one go, so E-Laag never sees half a save.
+  const results = await env.DB.batch([
+    env.DB.prepare("DELETE FROM badges"),
+    ...badges.map((b, i) =>
+      env.DB.prepare("INSERT INTO badges (area_id, logo, shown, sort) VALUES (?, ?, ?, ?)").bind(
+        b.areaId,
+        b.logo ?? null,
+        b.shown ? 1 : 0,
+        i,
+      ),
+    ),
+    env.DB.prepare("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'"),
+    selectVersion(env.DB),
+  ]);
+  // Logos the new list no longer uses are deleted, like photos removed from a place.
+  const origin = new URL(req.url).origin;
+  const kept = new Set(ownPhotoKeys(badges.flatMap((b) => (b.logo ? [b.logo] : [])), origin));
+  const before = old.results.flatMap((r) => (r.logo ? [r.logo] : []));
+  await forgetPhotos(env, ownPhotoKeys(before, origin).filter((k) => !kept.has(k)));
+  return json({ version: versionOf(results[results.length - 1]), badges });
 });
 
 // --- Inquiries ---
