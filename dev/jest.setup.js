@@ -61,6 +61,9 @@ jest.mock("expo-file-system", () => {
       this.uri = name === undefined ? parentOrUri : join(parentOrUri, name);
     }
     async copy() {}
+    async bytes() {
+      return new Uint8Array([0xff, 0xd8, 0xff]);
+    }
   }
   return { Paths: { document: { uri: "file:///docs/" } }, Directory, File };
 });
@@ -96,3 +99,31 @@ jest.mock("@maplibre/maplibre-react-native", () => {
 jest.mock("./src/map/tiles", () => ({ getOfflineTilesUrl: async () => "pmtiles://test.pmtiles" }));
 jest.mock("./src/map/glyphs", () => ({ LABEL_FONT: "NotoSansMedium", getGlyphsUrl: async () => "file:///glyphs/{fontstack}/{range}.pbf" }));
 jest.mock("./src/map/townData", () => ({ loadTowns: () => require("../mobile/assets/map/region8-towns.json") }));
+
+// The image shrinker: tests set the picked photo's size, then read back what was asked of it.
+jest.mock("expo-image-manipulator", () => {
+  const state = { width: 4000, height: 3000, n: 0 };
+  const mod = {
+    SaveFormat: { JPEG: "jpeg", PNG: "png", WEBP: "webp" },
+    __setSize: (w, h) => {
+      state.width = w;
+      state.height = h;
+    },
+    __last: null,
+    ImageManipulator: {
+      manipulate: jest.fn(() => {
+        const save = jest.fn(async () => ({ uri: `file:///cache/shrunk-${++state.n}.jpg`, width: 0, height: 0 }));
+        const ctx = {
+          resize: jest.fn(() => ctx),
+          renderAsync: jest.fn(async () => ({ width: state.width, height: state.height, saveAsync: save })),
+        };
+        mod.__last = { resize: ctx.resize, save };
+        return ctx;
+      }),
+    },
+  };
+  return mod;
+});
+
+// expo/fetch is only used to hand the real client a fetch; tests give it their own.
+jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));

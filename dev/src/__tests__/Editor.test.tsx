@@ -51,6 +51,7 @@ describe("Place editor", () => {
     jest.mocked(router.back).mockClear();
     jest.spyOn(Alert, "alert").mockImplementation(() => {});
     fakeApi.listPlaces.mockResolvedValue({ version: 1, places: samples });
+    fakeApi.uploadPhoto.mockImplementation(async () => "https://api.test/v1/photos/1765500000000-abcdefgh.jpg");
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -176,7 +177,65 @@ describe("Place editor", () => {
     const sent = fakeApi.createPlace.mock.calls[0][0];
     expect(sent.hours).toEqual([{ label: "Daytime", time: "8:00 AM – 5:00 PM" }]);
     expect(sent.amenities).toEqual(["beach"]);
-    expect(sent.images).toEqual([expect.stringMatching(/^file:\/\/\/docs\/photos\/.+\.jpg$/)]);
+    expect(sent.images).toEqual(["https://api.test/v1/photos/1765500000000-abcdefgh.jpg"]);
+  });
+
+  it("uploads a phone photo, shrunk, before saving the place", async () => {
+    fakeApi.createPlace.mockResolvedValue(matalom3);
+    jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({ canceled: false, assets: [{ uri: "content://gallery/1" }] } as never);
+    await open("new");
+    await fillRequired();
+    await press("photo-add-gallery");
+    await waitFor(() => expect(screen.getByTestId("photo-0")).toBeTruthy());
+    await press("save");
+    await waitFor(() => expect(fakeApi.createPlace).toHaveBeenCalled());
+    expect(fakeApi.uploadPhoto).toHaveBeenCalledTimes(1);
+    expect(fakeApi.uploadPhoto.mock.calls[0][0]).toMatch(/^file:\/\/\/cache\/shrunk-.+\.jpg$/);
+  });
+
+  it("shows upload progress on the Save button", async () => {
+    let finish: (url: string) => void = () => {};
+    fakeApi.uploadPhoto.mockImplementation(() => new Promise<string>((r) => (finish = r)));
+    fakeApi.createPlace.mockResolvedValue(matalom3);
+    jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({ canceled: false, assets: [{ uri: "content://gallery/1" }] } as never);
+    await open("new");
+    await fillRequired();
+    await press("photo-add-gallery");
+    await waitFor(() => expect(screen.getByTestId("photo-0")).toBeTruthy());
+    await press("save");
+    await waitFor(() => expect(screen.getByText("Uploading 1/1…")).toBeTruthy());
+    await act(async () => finish("https://api.test/v1/photos/1765500000000-abcdefgh.jpg"));
+    await waitFor(() => expect(fakeApi.createPlace).toHaveBeenCalled());
+  });
+
+  it("a failed upload says so and saves nothing; trying again doesn't re-send what made it", async () => {
+    fakeApi.createPlace.mockResolvedValue(matalom3);
+    let n = 0;
+    jest
+      .mocked(ImagePicker.launchImageLibraryAsync)
+      .mockImplementation(async () => ({ canceled: false, assets: [{ uri: `content://gallery/${++n}` }] }) as never);
+    fakeApi.uploadPhoto
+      .mockResolvedValueOnce("https://api.test/v1/photos/1765500000000-aaaaaaaa.jpg")
+      .mockRejectedValueOnce(new ApiError("offline"));
+    await open("new");
+    await fillRequired();
+    await press("photo-add-gallery");
+    await waitFor(() => expect(screen.getByTestId("photo-0")).toBeTruthy());
+    await press("photo-add-gallery");
+    await waitFor(() => expect(screen.getByTestId("photo-1")).toBeTruthy());
+    await press("save");
+    await screen.findByText("Couldn't upload a photo. Check your connection and try again.");
+    expect(fakeApi.createPlace).not.toHaveBeenCalled();
+    expect(fakeApi.uploadPhoto).toHaveBeenCalledTimes(2);
+
+    fakeApi.uploadPhoto.mockResolvedValueOnce("https://api.test/v1/photos/1765500000000-bbbbbbbb.jpg");
+    await press("save");
+    await waitFor(() => expect(fakeApi.createPlace).toHaveBeenCalled());
+    expect(fakeApi.uploadPhoto).toHaveBeenCalledTimes(3);
+    expect(fakeApi.createPlace.mock.calls[0][0].images).toEqual([
+      "https://api.test/v1/photos/1765500000000-aaaaaaaa.jpg",
+      "https://api.test/v1/photos/1765500000000-bbbbbbbb.jpg",
+    ]);
   });
 
   it("a pin in Bato sets the area and fills the address from the street", async () => {

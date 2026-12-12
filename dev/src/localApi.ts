@@ -94,6 +94,8 @@ export function createLocalApi(store: KV = phoneKV()): Api {
         return { ...x, version: x.version + 1, places: x.places.filter((p) => p.id !== id), changedAt };
       });
     },
+    // In local mode photos stay on this phone, so "uploading" keeps the phone address.
+    uploadPhoto: async (uri: string) => uri,
     listInquiries: async () => {
       const d = await load();
       return [...d.inquiries].sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));

@@ -116,7 +116,7 @@ describe("createApi", () => {
       const err = await send().catch((e) => e);
       expect(err).toBeInstanceOf(ApiError);
       expect(err.kind).toBe("invalid");
-      expect(err.fieldErrors.images).toBe("Photos on this phone need uploading first. That comes with the backend.");
+      expect(err.fieldErrors.images).toBe("Some photos haven't uploaded yet. Please try saving again.");
     }
     expect(calls).toHaveLength(0);
   });
@@ -132,5 +132,64 @@ describe("createApi", () => {
   it("listPlaces returns version and places", async () => {
     const { fn } = fakeFetch(200, { version: 7, places: [] });
     await expect(api(fn).listPlaces()).resolves.toEqual({ version: 7, places: [] });
+  });
+
+  it("listInquiries asks the backend with the sign-in", async () => {
+    const list = [{ id: "inq-1", source: "main", kind: "app_bug", name: "", message: "Hi", sentAt: "2026-12-12T00:00:00.000Z", done: false }];
+    const { fn, calls } = fakeFetch(200, { inquiries: list });
+    await expect(api(fn).listInquiries()).resolves.toEqual(list);
+    expect(calls[0].url).toBe(`${BASE}/v1/inquiries`);
+    expect(calls[0].init.method).toBe("GET");
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer tkn");
+  });
+
+  it("setInquiryDone sends done to that inquiry", async () => {
+    const { fn, calls } = fakeFetch(200, { inquiry: {} });
+    await api(fn).setInquiryDone("inq-1", true);
+    expect(calls[0].url).toBe(`${BASE}/v1/inquiries/inq-1`);
+    expect(calls[0].init.method).toBe("PUT");
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ done: true });
+  });
+
+  it("uploadPhoto sends the photo's bytes as a JPEG and returns its address", async () => {
+    const { fn, calls } = fakeFetch(201, { url: "https://api.test/v1/photos/1-abcdefgh.jpg" });
+    await expect(api(fn).uploadPhoto("file:///cache/p.jpg")).resolves.toBe("https://api.test/v1/photos/1-abcdefgh.jpg");
+    expect(calls[0].url).toBe(`${BASE}/v1/photos`);
+    expect(calls[0].init.method).toBe("POST");
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(headers["Content-Type"]).toBe("image/jpeg");
+    expect(headers.Authorization).toBe("Bearer tkn");
+    expect(calls[0].init.body).toEqual(new Uint8Array([0xff, 0xd8, 0xff]));
+  });
+
+  it("uploadPhoto needs the sign-in, and a photo the backend refuses is 'invalid'", async () => {
+    expect((await failure(api(fakeFetch(401, { error: "unauthorized" }).fn).uploadPhoto("file:///p.jpg"))).kind).toBe("unauthorized");
+    expect((await failure(api(fakeFetch(413, { error: "too_large" }).fn).uploadPhoto("file:///p.jpg"))).kind).toBe("invalid");
+    expect((await failure(api(fakeFetch(400, { error: "not_jpeg" }).fn).uploadPhoto("file:///p.jpg"))).kind).toBe("invalid");
+  });
+
+  it("photo uploads get a minute before giving up, not the usual 15 seconds", async () => {
+    jest.useFakeTimers();
+    try {
+      let aborted = false;
+      const stalled = jest.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_, reject) =>
+            init.signal?.addEventListener("abort", () => {
+              aborted = true;
+              reject(new Error("aborted"));
+            }),
+          ),
+      ) as unknown as typeof fetch;
+      const up = api(stalled).uploadPhoto("file:///p.jpg").catch((e) => e);
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(41_000);
+      const err = await up;
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).kind).toBe("offline");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

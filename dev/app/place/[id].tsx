@@ -14,6 +14,7 @@ import { PhotoPicker } from "../../src/components/PhotoPicker";
 import { Button, ErrorText, Field } from "../../src/components/ui";
 import { emptyForm, fromForm, todayLabel, toForm, type PlaceForm } from "../../src/placeForm";
 import { useSession } from "../../src/session";
+import { shrinkPhoto, uploadAll } from "../../src/upload";
 import { spacing, type, useTheme } from "../../src/theme";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label, value) => ({ value, label }));
@@ -35,6 +36,10 @@ export default function Editor() {
   const [original, setOriginal] = useState<PlaceForm>(emptyForm);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState<{ n: number; total: number } | null>(null);
+  // Photos already uploaded while editing (phone address → online address), so a retried
+  // save doesn't upload them twice.
+  const uploaded = useRef(new Map<string, string>());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   // Why the place couldn't be shown, if it couldn't. Then there's no form at all, so a blank
@@ -153,8 +158,26 @@ export default function Editor() {
     setSaving(true);
     setMessage(null);
     try {
-      if (isNew) await api.createPlace(check.place);
-      else await api.updatePlace(id, check.place);
+      // First put any photos still on this phone online, then save the place with their
+      // online addresses.
+      let images: string[];
+      try {
+        images = await uploadAll(
+          check.place.images,
+          async (uri) => api.uploadPhoto(await shrinkPhoto(uri)),
+          uploaded.current,
+          (n, total) => setUploading({ n, total }),
+        );
+      } catch (e) {
+        if (e instanceof ApiError && (e.kind === "unauthorized" || e.kind === "invalid")) throw e;
+        setMessage("Couldn't upload a photo. Check your connection and try again.");
+        return;
+      } finally {
+        setUploading(null);
+      }
+      const place = { ...check.place, images };
+      if (isNew) await api.createPlace(place);
+      else await api.updatePlace(id, place);
       leave();
     } catch (e) {
       const kind = e instanceof ApiError ? e.kind : "server";
@@ -272,7 +295,7 @@ export default function Editor() {
               <ErrorText>{message}</ErrorText>
             </View>
           ) : null}
-          <Button testID="save" label={saving ? "Saving…" : "Save"} onPress={() => void save()} disabled={saving} />
+          <Button testID="save" label={uploading ? `Uploading ${uploading.n}/${uploading.total}…` : saving ? "Saving…" : "Save"} onPress={() => void save()} disabled={saving} />
           {!isNew ? (
             <View style={{ marginTop: spacing.md }}>
               <Button testID="delete" kind="outline" label="Delete place" onPress={confirmDelete} disabled={saving} />

@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as SecureStore from "expo-secure-store";
+import { fetch as expoFetch } from "expo/fetch";
 import { createApi, type Api } from "./api";
 import { API_URL, DATA_MODE, type DataMode } from "./config";
 import { createLocalApi } from "./localApi";
@@ -50,7 +51,7 @@ export function SessionProvider({ children, mode = DATA_MODE }: { children: Reac
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = token;
   const api = useMemo(
-    () => (local ? createLocalApi() : createApi({ baseUrl: API_URL, getToken: () => tokenRef.current })),
+    () => (local ? createLocalApi() : createApi({ baseUrl: API_URL, fetch: expoFetch as unknown as typeof fetch, getToken: () => tokenRef.current })),
     [local],
   );
 
