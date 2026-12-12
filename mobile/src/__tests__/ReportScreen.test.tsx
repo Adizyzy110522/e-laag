@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import ReportScreen from "../../app/report";
-import { sendReport } from "../services/reports";
+import { ReportError, sendReport } from "../services/reports";
 
 // Route params for each test (empty = opened from Home).
 let mockParams: Record<string, string> = {};
@@ -12,7 +12,10 @@ jest.mock("expo-router", () => ({
 jest.mock("react-native-safe-area-context", () =>
   require("react-native-safe-area-context/jest/mock").default,
 );
-jest.mock("../services/reports", () => ({ sendReport: jest.fn(() => Promise.resolve()) }));
+jest.mock("../services/reports", () => {
+  const actual = jest.requireActual("../services/reports");
+  return { ReportError: actual.ReportError, sendReport: jest.fn(() => Promise.resolve()) };
+});
 
 const PLACE_UPDATE_HINT = "Which place, and what changed? (hours, prices, closed days, photos…)";
 const NAMED_PLACE_HINT = "What changed? (hours, prices, closed days, photos…)";
@@ -86,4 +89,24 @@ it("Place update picked by hand (no place named) still asks which place", async 
   await render(<ReportScreen />);
   await act(async () => fireEvent.press(screen.getByText("Place update")));
   expect(screen.getByPlaceholderText(PLACE_UPDATE_HINT)).toBeTruthy();
+});
+
+it("when too many reports were sent, says to try again later", async () => {
+  (sendReport as jest.Mock).mockRejectedValueOnce(new ReportError("too_many"));
+  await render(<ReportScreen />);
+  await sendMessage(NEW_PLACE_HINT);
+  expect(screen.getByText("You've sent a few reports already. Please try again in a little while.")).toBeTruthy();
+});
+
+it("any other failure keeps the connection message", async () => {
+  (sendReport as jest.Mock).mockRejectedValueOnce(new ReportError("failed"));
+  await render(<ReportScreen />);
+  await sendMessage(NEW_PLACE_HINT);
+  expect(screen.getByText(/Couldn.t send your report/)).toBeTruthy();
+});
+
+it("name and message are capped at what the backend accepts", async () => {
+  await render(<ReportScreen />);
+  expect(screen.getByPlaceholderText(NEW_PLACE_HINT).props.maxLength).toBe(2000);
+  expect(screen.getByPlaceholderText("Optional").props.maxLength).toBe(80);
 });
