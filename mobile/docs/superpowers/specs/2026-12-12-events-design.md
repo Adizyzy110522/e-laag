@@ -31,6 +31,9 @@ A visitor in Leyte should be able to open "Bato Town Fiesta" and see:
 - A "Coming up" list or an events tab. Home's card shows today's events; *(owner, after the
   walkthrough)* when nothing is on today it shows events starting in the next 30 days instead,
   labelled "Coming up · Jan 5" with their dates.
+- *(owner, after the walkthrough)* An area's page lists that town's events above its places, in
+  two sections, "Events" and "Places". It shows events on now and coming up (no 30-day limit),
+  hides ended ones, and the search filters both. A town with no events looks as before.
 - Sponsor logos (names only for now).
 - Adding events to the phone's calendar.
 - Sharing an event.

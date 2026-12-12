@@ -60,6 +60,20 @@ export const cardLabel = (e: Event, now: Date) => (notStarted(e, now) ? `Coming 
 /** The card's when: "Until Dec 14" while it's on, or its dates ("Jan 5 – Jan 14") before it starts. */
 export const cardWhen = (e: Event, now: Date) => (notStarted(e, now) ? rangeText(e.start, e.end) : eventWhen(e, now));
 
+/**
+ * The events an area's page lists: that town's events that haven't ended, the ones on now
+ * first, then the rest by start date (soonest first). Unlike Home, there's no 30-day limit.
+ */
+export function areaEvents(events: Event[], areaId: string, now: Date): Event[] {
+  return events
+    .filter((e) => e.areaId === areaId && !eventHasEnded(e, now))
+    .sort((a, b) => Number(notStarted(a, now)) - Number(notStarted(b, now)) || a.start.localeCompare(b.start));
+}
+
+/** An area page's event label: "On now · Until Dec 14", or "Coming up · Jan 5 – Jan 14". */
+export const areaEventLabel = (e: Event, now: Date) =>
+  notStarted(e, now) ? `Coming up · ${rangeText(e.start, e.end)}` : `On now · ${eventWhen(e, now)}`;
+
 // The day before `now`, on the phone's calendar.
 const yesterdayOf = (now: Date) => dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
 

@@ -1,6 +1,8 @@
 import type { Activity, Event } from "../../../../shared/events";
 import { validateEvent } from "../../../../shared/events";
 import {
+  areaEventLabel,
+  areaEvents,
   cardLabel,
   cardWhen,
   dateKey,
@@ -77,6 +79,23 @@ test("cardLabel and cardWhen: on today vs coming up", () => {
   expect(cardWhen(on, now)).toBe("Until Dec 14");
   expect(cardLabel(soon, now)).toBe("Coming up · Jan 5");
   expect(cardWhen(soon, now)).toBe("Jan 5 – Jan 14");
+});
+
+test("areaEvents: the area's events that haven't ended, on-now first, then by start", () => {
+  const now = at(2026, 12, 12);
+  const later = ev({ id: "later", start: "2027-03-01", end: "2027-03-02" }); // no 30-day limit here
+  const soon = ev({ id: "soon", start: "2026-12-20", end: "2026-12-21" });
+  const on = ev({ id: "on" });
+  const ended = ev({ id: "ended", start: "2026-11-01", end: "2026-11-02" });
+  const elsewhere = ev({ id: "elsewhere", areaId: "matalom" });
+  expect(areaEvents([later, ended, soon, elsewhere, on], "bato", now).map((x) => x.id)).toEqual(["on", "soon", "later"]);
+});
+
+test("areaEventLabel: on now vs coming up", () => {
+  const now = at(2026, 12, 12);
+  expect(areaEventLabel(ev({ end: "2026-12-14" }), now)).toBe("On now · Until Dec 14");
+  expect(areaEventLabel(ev({ start: "2027-01-05", end: "2027-01-14" }), now)).toBe("Coming up · Jan 5 – Jan 14");
+  expect(areaEventLabel(ev({ start: "2027-01-05", end: "2027-01-05" }), now)).toBe("Coming up · Jan 5");
 });
 
 test("eventWhen", () => {
