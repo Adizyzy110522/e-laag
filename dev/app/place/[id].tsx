@@ -34,6 +34,7 @@ export default function Editor() {
 
   const [form, setForm] = useState<PlaceForm>(emptyForm);
   const [original, setOriginal] = useState<PlaceForm>(emptyForm);
+  const [mapTouched, setMapTouched] = useState(false); // a finger on the map: the page holds still
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<{ n: number; total: number } | null>(null);
@@ -232,7 +233,12 @@ export default function Editor() {
           {loadProblem.canRetry ? <Button testID="retry" kind="outline" label="Try again" onPress={() => setAttempt((n) => n + 1)} /> : null}
         </View>
       ) : (
-        <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xxl }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          testID="editor-scroll"
+          scrollEnabled={!mapTouched}
+          contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xxl }}
+          keyboardShouldPersistTaps="handled"
+        >
           <Text style={[type.pageTitle, { color: t.text, marginBottom: spacing.lg }]} numberOfLines={2}>
             {form.name.trim() || (isNew ? "New place" : "Untitled")}
           </Text>
@@ -250,7 +256,7 @@ export default function Editor() {
           </Section>
 
           <Section label="Location *" error={err("location.lat") ?? err("location.lng")}>
-            <LocationPicker lat={form.lat === "" ? null : Number(form.lat)} lng={form.lng === "" ? null : Number(form.lng)} onPick={onPin} />
+            <LocationPicker lat={form.lat === "" ? null : Number(form.lat)} lng={form.lng === "" ? null : Number(form.lng)} onPick={onPin} onTouchingChange={setMapTouched} />
             {pinNote ? <Text style={[type.bodySmall, { color: t.accent, marginTop: spacing.xs }]}>{pinNote}</Text> : null}
           </Section>
           <Field testID="field-address" label="Address *" value={form.address} onChangeText={(s) => set("address", s)} error={err("location.address")} />

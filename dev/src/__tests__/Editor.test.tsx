@@ -55,6 +55,15 @@ describe("Place editor", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it("the page holds still while a finger is on the map", async () => {
+    await open("new");
+    const area = await screen.findByTestId("map-touch");
+    await fireEvent(area, "touchStart");
+    expect(screen.getByTestId("editor-scroll").props.scrollEnabled).toBe(false);
+    await fireEvent(area, "touchEnd");
+    expect(screen.getByTestId("editor-scroll").props.scrollEnabled).toBe(true);
+  });
+
   it("new place: missing required fields show errors and send nothing", async () => {
     await open("new");
     await press("save");
@@ -243,7 +252,7 @@ describe("Place editor", () => {
     await tapMap(124.7882, 10.3291, "Rizal Street");
     await waitFor(() => expect(screen.getByTestId("field-address").props.value).toBe("Rizal Street, Bato"));
     expect(screen.getByTestId("chip-area-bato").props.accessibilityState).toMatchObject({ selected: true });
-    expect(screen.getByText("Lat 10.3291 · Lng 124.7882")).toBeTruthy();
+    expect(screen.getByTestId("pin-details")).toHaveTextContent("Bato · Rizal Street · Lat 10.3291 · Lng 124.7882");
   });
 
   it("a pin outside E-Laag's towns keeps the area and says so", async () => {
