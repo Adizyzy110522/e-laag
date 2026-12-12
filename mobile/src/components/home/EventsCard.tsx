@@ -5,13 +5,14 @@ import { LinearGradient } from "expo-linear-gradient";
 import { fonts, motion, palette, radius, type, useTheme } from "../../theme/brand";
 import { cardLabel, cardWhen } from "../../data/events";
 import type { Event } from "../../../../shared/events";
-import { PlacePhoto } from "../PlacePhoto";
+import { KenBurns } from "../KenBurns";
 import { dragClaims } from "./Carousel";
 
 /** Tunables for the Home events card (tune on the device). */
 export const EVENTS = {
-  intervalMs: 5000, // how long each event stays before the next fades in
-  fadeMs: 600, // the crossfade between two events
+  intervalMs: 6000, // how long each event stays before the next slides up
+  slideMs: 700, // the next event sliding up into place
+  photoMs: 3000, // each photo inside an event's own slideshow
   inMs: 650, // the card fading down into place, alongside the carousel's entry
   outMs: 250, // the card fading up out of view
   rise: 12, // how far above its spot the card starts, and drifts back up to as it leaves
@@ -31,19 +32,13 @@ export function swipeTarget(dx: number, vx: number, width: number): -1 | 0 | 1 {
   return 0;
 }
 
-/** One event's photo and words. Text sits on a photo, so it's parchment in both themes. */
-function Slide({ e, where, label }: { e: Event; where: string; label: string }) {
+/** One event's photos and words. Text sits on a photo, so it's parchment in both themes. */
+function Slide({ e, where, label, active }: { e: Event; where: string; label: string; active: boolean }) {
   return (
     // the solid backing hides the slide below, even before this photo has loaded
     <View testID="events-slide" style={[StyleSheet.absoluteFill, s.slide]}>
-      {/* The first photo is the cover; an event with none gets a calm calendar tile. */}
-      <PlacePhoto
-        uri={e.images[0] ?? ""}
-        icon="calendar-star"
-        testID="events-photo"
-        fallbackTestID="event-photo-fallback"
-        style={StyleSheet.absoluteFill}
-      />
+      {/* Its own slideshow, starting from the cover; an event with no photos gets a calm calendar tile. */}
+      <KenBurns images={e.images} photoMs={EVENTS.photoMs} active={active} icon="calendar-star" style={StyleSheet.absoluteFill} />
       <LinearGradient colors={["rgba(11,11,12,0)", "rgba(11,11,12,0.75)"]} style={StyleSheet.absoluteFill} />
       <View style={s.text}>
         <Text style={[type.label, s.light]}>{label}</Text>
@@ -59,8 +54,9 @@ function Slide({ e, where, label }: { e: Event; where: string; label: string }) 
 }
 
 /**
- * A card that stays in one place and slideshows through Home's events (today's, or the ones coming up): every
- * few seconds the next event fades in on top, then takes over. It fades down into place when
+ * A live banner for Home's events (today's, or the ones coming up), like the screens in a city
+ * square: each event plays its own photo slideshow, and every few seconds the next event slides up
+ * from below, pushing the current one up and away. It fades down into place when
  * `visible` turns on (after `delayMs`, if any) and up out of view when it turns off; the slideshow
  * only runs while it's visible. Tapping it hands the showing event to `onPick`.
  *
@@ -92,9 +88,9 @@ export function EventsCard({
 }) {
   const t = useTheme();
   const [index, setIndex] = useState(0);
-  const [coming, setComing] = useState<number | null>(null); // the event fading in on top
+  const [coming, setComing] = useState<number | null>(null); // the event sliding up from below
   const show = useRef(new Animated.Value(0)).current;
-  const fadeIn = useRef(new Animated.Value(0)).current;
+  const slideUp = useRef(new Animated.Value(0)).current; // 0 → 1 as the next event slides into place
   const drag = useRef(new Animated.Value(0)).current; // how far the slides are dragged sideways
   const [dragging, setDragging] = useState(false);
   const [swipes, setSwipes] = useState(0); // counts finished swipes, so the slideshow waits again
@@ -142,10 +138,10 @@ export function EventsCard({
     if (!dragging) drag.setValue(0);
   }, [dragging, drag]);
 
-  // Load every photo ahead, so the next event never fades in blank
+  // Load every photo ahead, so the next event (and its slideshow) never arrives blank
   useEffect(() => {
-    const covers = events.flatMap((e) => e.images.slice(0, 1));
-    if (covers.length) Image.prefetch(covers, "disk");
+    const photos = events.flatMap((e) => e.images);
+    if (photos.length) Image.prefetch(photos, "disk");
   }, [events]);
 
   // Fade the whole card down into place (after any delay), or up out of view
@@ -160,15 +156,15 @@ export function EventsCard({
     return () => anim.stop();
   }, [visible, delayMs, show]);
 
-  // The slideshow: wait, fade the next event in on top, then make it the base
+  // The banner: wait, slide the next event up into place, then make it the current one
   useEffect(() => {
     if (!visible || count < 2 || dragging) return;
     let fade: Animated.CompositeAnimation | null = null;
     const id = setTimeout(() => {
       const n = (i + 1) % count;
-      fadeIn.setValue(0);
+      slideUp.setValue(0);
       setComing(n);
-      fade = Animated.timing(fadeIn, { toValue: 1, duration: EVENTS.fadeMs, easing: motion.ease, useNativeDriver: true });
+      fade = Animated.timing(slideUp, { toValue: 1, duration: EVENTS.slideMs, easing: motion.ease, useNativeDriver: true });
       fade.start(({ finished }) => {
         if (!finished) return;
         setIndex(n);
@@ -178,9 +174,9 @@ export function EventsCard({
     return () => {
       clearTimeout(id);
       fade?.stop();
-      setComing(null); // a half-done fade is dropped; the current event stays
+      setComing(null); // a half-done slide is dropped; the current event stays
     };
-  }, [visible, i, count, fadeIn, dragging, swipes]);
+  }, [visible, i, count, slideUp, dragging, swipes]);
 
   if (!count) return null;
   const e = events[i];
@@ -221,21 +217,41 @@ export function EventsCard({
       >
         {/* The current slide always stays mounted (Android drops a touch whose view
             disappears), and while dragging its neighbours sit on either side */}
-        <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: drag }] }]}>
-          <Slide e={e} where={where(e)} label={label(e)} />
+        <Animated.View
+          testID="events-current"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              transform: [
+                { translateX: drag },
+                // while the next event slides up, this one is pushed up and away
+                { translateY: top && !dragging ? slideUp.interpolate({ inputRange: [0, 1], outputRange: [0, -height] }) : 0 },
+              ],
+            },
+          ]}
+        >
+          <Slide e={e} where={where(e)} label={label(e)} active={visible} />
           {dragging &&
             [-1, 1].map((d) => {
               const x = events[(i + d + count) % count];
               return (
                 <View key={d} style={{ position: "absolute", top: 0, bottom: 0, left: d * width, width }}>
-                  <Slide e={x} where={where(x)} label={label(x)} />
+                  <Slide e={x} where={where(x)} label={label(x)} active={false} />
                 </View>
               );
             })}
         </Animated.View>
         {top && !dragging && (
-          <Animated.View testID="events-fade" pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: fadeIn }]}>
-            <Slide e={top} where={where(top)} label={label(top)} />
+          <Animated.View
+            testID="events-fade"
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { transform: [{ translateY: slideUp.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] },
+            ]}
+          >
+            {/* Its slideshow starts once it lands, so its cover never jumps at the handover */}
+            <Slide e={top} where={where(top)} label={label(top)} active={false} />
           </Animated.View>
         )}
         {count > 1 && (

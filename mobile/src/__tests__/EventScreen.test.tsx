@@ -158,3 +158,37 @@ it("on the last night, the event isn't called ended while its last activity stil
   expect(screen.queryByText("This event has ended")).toBeNull();
   expect(screen.getByTestId("activity-now")).toBeTruthy();
 });
+
+// ---- the header: a live slideshow that scrolls up only partly, then stays pinned ----
+it("the header scrolls up only partly, then stays pinned, and never leaves a gap above it", () => {
+  const { Animated } = require("react-native");
+  const { EVENT_HEADER, headerShift } = require("../../app/event/[id]");
+  expect(EVENT_HEADER).toEqual({ full: 0.46, pinned: 0.34 });
+  const h = 1000;
+  const most = (EVENT_HEADER.full - EVENT_HEADER.pinned) * h; // 120
+  const y = new Animated.Value(0);
+  const shift = headerShift(y, h);
+  const at = (v: number) => (y.setValue(v), shift.__getValue() as number);
+  expect(at(0)).toBeCloseTo(0);
+  expect(at(most / 2)).toBeCloseTo(-most / 2);
+  expect(at(most * 5)).toBeCloseTo(-most); // far down the page: pinned, not gone
+  expect(at(-80)).toBeCloseTo(0); // an overscroll at the top: no gap
+});
+
+it("the title sits on the left of the header", async () => {
+  const { StyleSheet } = require("react-native");
+  await show("bato-fiesta", [fiesta]);
+  expect(StyleSheet.flatten(screen.getByText("Bato Town Fiesta").props.style).textAlign).not.toBe("center");
+});
+
+it("the header's photos play as a slideshow, starting from the cover", async () => {
+  const { useFakeTiming } = require("../../test/fakeTiming");
+  const { KEN_BURNS } = require("../components/KenBurns");
+  useFakeTiming();
+  await show("bato-fiesta", [fiesta]);
+  const photo = () => JSON.stringify(screen.getAllByTestId("kb-photo-base")[0].props.source);
+  expect(photo()).toContain("fiesta-1");
+  await act(async () => void jest.advanceTimersByTime(5000 + KEN_BURNS.fadeMs));
+  expect(photo()).toContain("fiesta-2");
+  jest.restoreAllMocks();
+});

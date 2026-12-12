@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 const advance = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
-const next = () => advance(EVENTS.intervalMs + EVENTS.fadeMs);
+const next = () => advance(EVENTS.intervalMs + EVENTS.slideMs);
 // includes the hidden card too (it's hidden from screen readers while not visible)
 const card = () => screen.getByTestId("events-card", { includeHiddenElements: true });
 const label = () => card().props.accessibilityLabel as string;
@@ -44,13 +44,13 @@ function ui(events: Event[], visible = true, onPick = jest.fn()) {
 
 test("an event with no photos shows a calm calendar tile instead", async () => {
   await render(ui([ev("a", "A", [])]));
-  expect(screen.getByTestId("event-photo-fallback")).toBeTruthy();
+  expect(screen.getByTestId("photo-fallback")).toBeTruthy();
 });
 
 test("an event's first photo is the one shown", async () => {
   await render(ui([ev("a", "A", ["https://img/first", "https://img/second"])]));
-  expect(screen.queryByTestId("event-photo-fallback")).toBeNull();
-  expect([screen.getByTestId("events-photo").props.source].flat()).toEqual([{ uri: "https://img/first" }]);
+  expect(screen.queryByTestId("photo-fallback")).toBeNull();
+  expect([screen.getAllByTestId("kb-photo-base")[0].props.source].flat()).toEqual([{ uri: "https://img/first" }]);
 });
 
 test("renders nothing with no events", async () => {
@@ -139,7 +139,7 @@ test("each slide has a solid backing, so an unloaded photo never shows the slide
   const { StyleSheet } = require("react-native");
   const { palette } = require("../../../theme/brand");
   await render(ui(three));
-  await advance(EVENTS.intervalMs + EVENTS.fadeMs / 2); // mid-fade: two slides
+  await advance(EVENTS.intervalMs + EVENTS.slideMs / 2); // mid-fade: two slides
   const slides = screen.getAllByTestId("events-slide");
   expect(slides).toHaveLength(2);
   slides.forEach((s) => expect(StyleSheet.flatten(s.props.style).backgroundColor).toBe(palette.inkSurface));
@@ -196,7 +196,7 @@ test("swipe restarts the slideshow clock", async () => {
   expect(label()).toMatch(/^B,/);
   await advance(EVENTS.intervalMs - 100);
   expect(label()).toMatch(/^B,/);
-  await advance(100 + EVENTS.fadeMs);
+  await advance(100 + EVENTS.slideMs);
   expect(label()).toMatch(/^C,/);
 });
 
@@ -212,13 +212,13 @@ test("two events: either direction lands on the other", async () => {
 
 test("a drag mid-fade cancels the fade", async () => {
   await render(ui(three));
-  await advance(EVENTS.intervalMs + EVENTS.fadeMs / 2);
+  await advance(EVENTS.intervalMs + EVENTS.slideMs / 2);
   expect(screen.getAllByTestId("events-slide")).toHaveLength(2); // mid-fade
   await grant();
   // the drag row: previous, current, next, and no half-faded layer on top
   expect(screen.getAllByTestId("events-slide")).toHaveLength(3);
   await release(0);
-  await advance(EVENTS.settleMs + EVENTS.fadeMs);
+  await advance(EVENTS.settleMs + EVENTS.slideMs);
   expect(label()).toMatch(/^A,/);
   expect(screen.getAllByTestId("events-slide")).toHaveLength(1);
 });
@@ -256,7 +256,7 @@ test("the slide under the finger stays mounted when a drag starts", async () => 
 
 test("the fading-in layer never takes touches, so a drag mid-fade can't lose its view", async () => {
   await render(ui(three));
-  await advance(EVENTS.intervalMs + EVENTS.fadeMs / 2);
+  await advance(EVENTS.intervalMs + EVENTS.slideMs / 2);
   expect(screen.getByTestId("events-fade").props.pointerEvents).toBe("none");
 });
 
@@ -326,4 +326,39 @@ test("it fades up out of view when hidden", async () => {
   await advance(EVENTS.outMs);
   expect(lift()).toBe(-EVENTS.rise);
   expect(wrapStyle().opacity).toBe(0);
+});
+
+// ---- the live banner: events slide up, each one running its own slideshow ----
+test("the banner's timing: 6 s per event, 3 s per photo, a 700 ms slide", () => {
+  expect(EVENTS.intervalMs).toBe(6000);
+  expect(EVENTS.photoMs).toBe(3000);
+  expect(EVENTS.slideMs).toBe(700);
+});
+
+test("the next event starts its slide-up exactly one card-height below, then takes over", async () => {
+  const { StyleSheet } = require("react-native");
+  const ty = (id: string) =>
+    (StyleSheet.flatten(screen.getByTestId(id).props.style).transform as Record<string, number>[]).find((x) => "translateY" in x)!
+      .translateY;
+  await render(ui(three));
+  await advance(EVENTS.intervalMs); // the slide has just begun
+  expect(ty("events-fade")).toBe(120); // parked just below the card (120 tall)
+  expect(ty("events-current")).toBe(0);
+  await advance(EVENTS.slideMs);
+  expect(screen.queryByTestId("events-fade")).toBeNull();
+  expect(ty("events-current")).toBe(0);
+  expect(label()).toMatch(/^B,/);
+});
+
+test("each event runs its own photo slideshow, which advances within its 6 s", async () => {
+  await render(ui([ev("a", "A", ["https://img/1", "https://img/2"]), ev("b", "B")]));
+  await advance(EVENTS.photoMs + 900);
+  expect(JSON.stringify(screen.getAllByTestId("kb-photo-base")[0].props.source)).toContain("https://img/2");
+  expect(label()).toMatch(/^A,/);
+});
+
+test("a hidden banner's slideshow stands still", async () => {
+  await render(ui([ev("a", "A", ["https://img/1", "https://img/2"])], false));
+  await advance(EVENTS.photoMs * 3);
+  expect(JSON.stringify(screen.getAllByTestId("kb-photo-base", { includeHiddenElements: true })[0].props.source)).toContain("https://img/1");
 });

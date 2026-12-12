@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from "react-native";
+import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View, ViewStyle } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -9,14 +9,26 @@ import { areas } from "../../src/data/mock";
 import { usePlaces } from "../../src/data/places";
 import { dateKey, dayText, eventHasEnded, rangeText, startingDay } from "../../src/data/events";
 import { PrimaryButton } from "../../src/components/brand";
-import { PlacePhoto } from "../../src/components/PlacePhoto";
+import { KenBurns } from "../../src/components/KenBurns";
 import { EventSchedule } from "../../src/components/event/EventSchedule";
 import { EventActivities } from "../../src/components/event/EventActivities";
 import { EventPartners } from "../../src/components/event/EventPartners";
 import type { IconName } from "../../src/data/catalog";
 
-const HEADER = 0.46; // share of the screen height for the photo header
-const SLIDE_MS = 5000;
+/**
+ * The photo header, as shares of the screen height: it starts `full`, and as the page scrolls it
+ * slides up only until `pinned` is left (the Place page's cover height), then stays put.
+ */
+export const EVENT_HEADER = { full: 0.46, pinned: 0.34 } as const;
+/**
+ * How far the header has moved for a scroll position: it follows the page up by as much as
+ * `full - pinned` of the screen, then stays pinned; an overscroll at the top never pulls it down.
+ */
+export function headerShift(scrollY: Animated.Value, screenH: number) {
+  const travel = screenH * (EVENT_HEADER.full - EVENT_HEADER.pinned);
+  return scrollY.interpolate({ inputRange: [0, travel], outputRange: [0, -travel], extrapolate: "clamp" });
+}
+const PHOTO_MS = 5000; // each header photo, before the next crossfades in
 const NOW_CHECK_MS = 60_000; // how often the NOW tags are looked at again
 
 type Stops = readonly [string, string, ...string[]];
@@ -67,7 +79,7 @@ function Section({ icon, label, children }: { icon: IconName; label: string; chi
   );
 }
 
-// One event: its photos fading into the page with the name in the middle, then only the
+// One event: its photos fading into the page with the name at the bottom left, then only the
 // sections that have something in them.
 export default function EventScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -77,13 +89,13 @@ export default function EventScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [slide, setSlide] = useState(0);
   // The clock the NOW tags read; moved on every minute while the page is open.
   const [now, setNow] = useState(() => new Date());
   const [day, setDay] = useState(() => (event ? startingDay(event, new Date()) : ""));
   const intro = useRef(new Animated.Value(0)).current;
   const exit = useRef(new Animated.Value(0)).current;
   const leaving = useRef(false);
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.timing(intro, { toValue: 1, duration: 1400, easing: motion.ease, useNativeDriver: true }).start();
@@ -93,14 +105,6 @@ export default function EventScreen() {
     const timer = setInterval(() => setNow(new Date()), NOW_CHECK_MS);
     return () => clearInterval(timer);
   }, []);
-
-  // Photo slideshow: expo-image cross-fades when the source changes.
-  const photoCount = event?.images.length ?? 0;
-  useEffect(() => {
-    if (photoCount < 2) return;
-    const timer = setInterval(() => setSlide((i) => (i + 1) % photoCount), SLIDE_MS);
-    return () => clearInterval(timer);
-  }, [photoCount]);
 
   // Back on this page after opening a partner place: undo the exit fade.
   useFocusEffect(
@@ -134,12 +138,12 @@ export default function EventScreen() {
   const partners = event.partnerPlaceIds.flatMap((pid) => places.filter((p) => p.id === pid));
   const colW = Math.min(width, 560); // keeps the layout tidy on wide web windows
   const inner = colW - 48;
-  const headerH = height * HEADER;
+  const headerH = height * EVENT_HEADER.full;
+  const shift = headerShift(scrollY, height);
   const hasPhotos = event.images.length > 0;
   const fade = easedFade(t.background);
   const scale = intro.interpolate({ inputRange: [0, 1], outputRange: [1.12, 1] });
   const shown = exit.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
-  const onPhoto = hasPhotos ? palette.parchment : t.text; // text colour over the header
 
   const sections: { key: string; icon: IconName; label: string; body: ReactNode }[] = [];
   if (event.details)
@@ -193,13 +197,35 @@ export default function EventScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
       <Animated.View style={{ flex: 1, opacity: shown }}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
+        {/* The sections scroll underneath the header, which stays on top */}
+        <Animated.ScrollView
+          testID="event-scroll"
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
+          contentContainerStyle={{ paddingTop: headerH, paddingBottom: insets.bottom + 40 }}
+        >
+          <View style={{ width: colW, alignSelf: "center", paddingHorizontal: 24 }}>
+            {sections.map((sec, i) => (
+              <Reveal key={sec.key} delay={420 + i * 70}>
+                <Section icon={sec.icon} label={sec.label}>
+                  {sec.body}
+                </Section>
+              </Reveal>
+            ))}
+          </View>
+        </Animated.ScrollView>
+        <Animated.View
+          testID="event-header-wrap"
+          pointerEvents="none"
+          style={{ position: "absolute", top: 0, left: 0, right: 0, height: headerH, transform: [{ translateY: shift }] }}
+        >
           {/* Header: the photos fading into the page, or a plain theme tile with no photos. */}
           <View testID={hasPhotos ? "event-header" : "event-header-plain"} style={{ height: headerH, backgroundColor: hasPhotos ? palette.inkSurface : t.surface }}>
             {hasPhotos ? (
               <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden", opacity: intro }]}>
                 <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ scale }] }]}>
-                  <PlacePhoto uri={event.images[slide % event.images.length]} icon="calendar-star" transition={900} style={StyleSheet.absoluteFill} />
+                  <KenBurns images={event.images} photoMs={PHOTO_MS} active icon="calendar-star" style={StyleSheet.absoluteFill} />
                 </Animated.View>
                 <LinearGradient
                   colors={["rgba(23,23,23,0.5)", "rgba(23,23,23,0.35)", "rgba(23,23,23,0.45)", "rgba(23,23,23,0)"]}
@@ -213,32 +239,27 @@ export default function EventScreen() {
                 />
               </Animated.View>
             ) : null}
-            <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, justifyContent: "center", alignItems: "center", paddingHorizontal: 28, paddingTop: insets.top }}>
-              <Reveal delay={260} style={{ alignItems: "center", gap: 10 }}>
-                <Text style={{ fontFamily: fonts.bold, fontSize: 34, letterSpacing: -1.2, textAlign: "center", color: onPhoto }}>{event.title}</Text>
-                <Text style={[type.label, { color: onPhoto, textAlign: "center" }]}>
+            {/* The name at the bottom left, over the fade, like the Place page */}
+            <View
+              pointerEvents="none"
+              style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 24, paddingBottom: 6 }}
+            >
+              <Reveal delay={260} style={{ alignItems: "flex-start", gap: 8 }}>
+                <Text style={{ fontFamily: fonts.bold, fontSize: 34, letterSpacing: -1.2, color: t.text }}>{event.title}</Text>
+                <Text style={[type.label, { color: t.text }]}>
                   {town ? `${town} · ` : ""}
                   {rangeText(event.start, event.end)}
                 </Text>
                 {ended ? (
-                  <View style={{ borderWidth: 1, borderColor: onPhoto, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 4 }}>
-                    <Text style={[type.caption, { color: onPhoto }]}>This event has ended</Text>
+                  <View style={{ borderWidth: 1, borderColor: t.text, borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 4 }}>
+                    <Text style={[type.caption, { color: t.text }]}>This event has ended</Text>
                   </View>
                 ) : null}
               </Reveal>
             </View>
           </View>
 
-          <View style={{ width: colW, alignSelf: "center", paddingHorizontal: 24 }}>
-            {sections.map((sec, i) => (
-              <Reveal key={sec.key} delay={420 + i * 70}>
-                <Section icon={sec.icon} label={sec.label}>
-                  {sec.body}
-                </Section>
-              </Reveal>
-            ))}
-          </View>
-        </ScrollView>
+        </Animated.View>
       </Animated.View>
 
       {/* Back button stays fixed. The dark chip keeps it visible over a light page. */}

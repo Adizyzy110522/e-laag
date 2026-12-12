@@ -26,6 +26,7 @@ import type { Place } from "../../src/data/mock";
 import { usePlaces } from "../../src/data/places";
 import { PrimaryButton } from "../../src/components/brand";
 import { PlacePhoto } from "../../src/components/PlacePhoto";
+import { KenBurns } from "../../src/components/KenBurns";
 import { PlaceMapModal } from "../../src/components/PlaceMapModal";
 import { ImageViewer } from "../../src/components/ImageViewer";
 import { swipeClaims, swipeTab, type PlaceTab } from "../../src/components/place/swipeTab";
@@ -636,7 +637,6 @@ export default function PlaceScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [slide, setSlide] = useState(0);
   const [tab, setTab] = useState<"images" | "details">("images");
   const [entered, setEntered] = useState(false); // false during the page intro, true afterwards
   const [viewer, setViewer] = useState<number | null>(null); // photo open in the gallery, if any
@@ -673,16 +673,6 @@ export default function PlaceScreen() {
     const timer = setTimeout(() => setEntered(true), 1400);
     return () => clearTimeout(timer);
   }, [intro]);
-
-  // Hero slideshow: expo-image cross-fades when the source changes
-  useEffect(() => {
-    if (!place) return;
-    const timer = setInterval(
-      () => setSlide((i) => (i + 1) % place.images.length),
-      5000,
-    );
-    return () => clearInterval(timer);
-  }, [place]);
 
   const pick = (next: PlaceTab) => {
     setTab(next);
@@ -748,10 +738,12 @@ export default function PlaceScreen() {
           <Animated.View
             style={[StyleSheet.absoluteFill, { transform: [{ scale }] }]}
           >
-            <PlacePhoto
-              uri={place.images[slide]}
+            {/* The cover's photos slowly zoom in, crossfading every 5 s */}
+            <KenBurns
+              images={place.images}
+              photoMs={5000}
+              active
               category={place.category}
-              transition={900}
               style={StyleSheet.absoluteFill}
             />
           </Animated.View>

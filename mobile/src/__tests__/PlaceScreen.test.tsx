@@ -112,3 +112,13 @@ it("the whole area under the tabs takes swipes, not just the content", () => {
   expect(area.props.onMoveShouldSetResponder).toBeDefined();
   expect(within(area).getByTestId("place-scroll")).toBeTruthy();
 });
+
+it("the cover plays its photos as a zooming slideshow, moving on after 5 s", async () => {
+  const { places } = require("../data/mock");
+  const { KEN_BURNS } = require("../components/KenBurns");
+  const imgs = places.find((p: { id: string }) => p.id === "matalom-1").images as string[];
+  const cover = () => JSON.stringify(screen.getAllByTestId("kb-photo-base")[0].props.source);
+  expect(cover()).toContain(imgs[0]);
+  await act(async () => void jest.advanceTimersByTime(5000 + KEN_BURNS.fadeMs + 100));
+  expect(cover()).toContain(imgs[1]);
+});
