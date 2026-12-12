@@ -28,6 +28,7 @@ import { SearchIndex } from "../src/components/home/SearchIndex";
 import { EventsCard, EVENTS } from "../src/components/home/EventsCard";
 import { Badges } from "../src/components/home/Badges";
 import { badgeAreas } from "../src/data/badges";
+import { popStyle, popTiming } from "../src/components/home/topPop";
 
 // Later these come from the admin panel. Add as many as you like.
 const phrases = [
@@ -100,6 +101,10 @@ export default function Home() {
   const { places, events, badges } = usePlaces();
   // The town badges as the owner set them in Dev: order, hidden ones left out, logos.
   const badgeRow = useMemo(() => badgeAreas(areas, badges), [badges]);
+  // The top row jumping up into place at launch: each badge, then support, then settings
+  const popCount = badgeRow.length + 2;
+  const popN = useRef(popCount);
+  popN.current = popCount;
   // The banner's events: on today, then coming up, then ended ones Dev kept there. The day is
   // looked at again whenever Home is shown, so a new day is picked up; fresh events from the
   // backend are picked up straight away.
@@ -293,9 +298,10 @@ export default function Home() {
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
+          // the badges and icons jump up into place one by one (see topPop.ts)
           Animated.timing(ctl, {
             toValue: 1,
-            duration: 450,
+            duration: popTiming(popN.current).totalMs,
             useNativeDriver: true,
           }),
         ]);
@@ -654,10 +660,11 @@ export default function Home() {
           position: "absolute",
           top: insets.top + 16,
           left: PAD,
-          opacity: Animated.multiply(ctlOpacity, idleOnly),
+          // each badge brings its own launch fade (the pop), so the row only follows Home's fades
+          opacity: Animated.multiply(shown, idleOnly),
         }}
       >
-        <Badges areas={badgeRow} />
+        <Badges areas={badgeRow} pop={(i) => popStyle(ctl, i, popCount)} />
       </Animated.View>
 
       <Animated.View
@@ -666,32 +673,36 @@ export default function Home() {
           position: "absolute",
           top: insets.top + 16,
           right: PAD,
-          opacity: ctlOpacity,
+          opacity: shown,
           flexDirection: "row",
           alignItems: "center",
           gap: 20,
         }}
       >
         {/* Report to Dev: hidden in results mode, where the back arrow takes the left side */}
-        <Animated.View
-          pointerEvents={searching ? "none" : "auto"}
-          style={{ opacity: idleOnly }}
-        >
-          <Pressable
-            onPress={() => leave(() => router.push("/report"))}
-            hitSlop={12}
-            accessibilityLabel="Report to Dev"
+        <Animated.View testID={`top-pop-${popCount - 2}`} style={popStyle(ctl, popCount - 2, popCount)}>
+          <Animated.View
+            pointerEvents={searching ? "none" : "auto"}
+            style={{ opacity: idleOnly }}
           >
-            <MaterialIcons name="support-agent" size={28} color={t.text} />
+            <Pressable
+              onPress={() => leave(() => router.push("/report"))}
+              hitSlop={12}
+              accessibilityLabel="Report to Dev"
+            >
+              <MaterialIcons name="support-agent" size={28} color={t.text} />
+            </Pressable>
+          </Animated.View>
+        </Animated.View>
+        <Animated.View testID={`top-pop-${popCount - 1}`} style={popStyle(ctl, popCount - 1, popCount)}>
+          <Pressable
+            onPress={() => leave(() => router.push("/settings"))}
+            hitSlop={12}
+            accessibilityLabel="Settings"
+          >
+            <Feather name="settings" size={26} color={t.text} />
           </Pressable>
         </Animated.View>
-        <Pressable
-          onPress={() => leave(() => router.push("/settings"))}
-          hitSlop={12}
-          accessibilityLabel="Settings"
-        >
-          <Feather name="settings" size={26} color={t.text} />
-        </Pressable>
       </Animated.View>
 
       {/* The events banner: today's, coming up, then any ended ones Dev kept */}
