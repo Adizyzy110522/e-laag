@@ -1,0 +1,9 @@
+// The scripts run in Node, so only they get Node's types. The Worker code (src/) is checked
+// without them, so a Node-only API can't sneak into code that runs on Cloudflare.
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"]
+  },
+  "include": ["./**/*.ts"]
+}
