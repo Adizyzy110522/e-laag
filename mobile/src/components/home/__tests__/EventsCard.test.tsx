@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { PanResponder, type PanResponderGestureState } from "react-native";
 import { Image } from "expo-image";
 import { useFakeTiming } from "../../../../test/fakeTiming";
-import { EVENTS, EventsCard, swipeTarget } from "../EventsCard";
+import { EVENTS, EventsCard, bannerPhotoMs, swipeTarget } from "../EventsCard";
+import { KEN_BURNS } from "../../KenBurns";
 import type { Event } from "../../../../../shared/events";
 
 const ev = (id: string, title: string, images = [`https://img/${id}`]): Event => ({
@@ -154,16 +155,17 @@ beforeEach(() => {
 });
 const pan = (): PanCfg => create.mock.calls.at(-1)![0];
 const grant = () => act(async () => pan().onPanResponderGrant!({} as never, gesture({})));
-const release = (dx: number, vx = 0) => act(async () => pan().onPanResponderRelease!({} as never, gesture({ dx, vx })));
-async function drag(dx: number, vx = 0) {
+// the banner is swiped up and down: dy < 0 is up (the next event), dy > 0 down (the previous)
+const release = (dy: number, vy = 0) => act(async () => pan().onPanResponderRelease!({} as never, gesture({ dy, vy })));
+async function drag(dy: number, vy = 0) {
   await grant();
-  await act(async () => pan().onPanResponderMove!({} as never, gesture({ dx })));
-  await release(dx, vx);
+  await act(async () => pan().onPanResponderMove!({} as never, gesture({ dy })));
+  await release(dy, vy);
   await advance(EVENTS.settleMs);
 }
 const claims = (dx: number, dy: number) => pan().onMoveShouldSetPanResponder!({} as never, gesture({ dx, dy }));
 
-test("swipeTarget: past a quarter of the width, or a flick", () => {
+test("swipeTarget: past a quarter of the height, or a flick (up is next)", () => {
   expect(swipeTarget(-100, 0, 300)).toBe(1);
   expect(swipeTarget(100, 0, 300)).toBe(-1);
   expect(swipeTarget(-40, 0, 300)).toBe(0);
@@ -171,13 +173,13 @@ test("swipeTarget: past a quarter of the width, or a flick", () => {
   expect(swipeTarget(20, 0.8, 300)).toBe(-1);
 });
 
-test("drag left moves to the next event", async () => {
+test("swiping up moves to the next event", async () => {
   await render(ui(three));
   await drag(-1000);
   expect(label()).toMatch(/^B,/);
 });
 
-test("drag right on the first wraps to the last", async () => {
+test("swiping down on the first wraps to the last", async () => {
   await render(ui(three));
   await drag(1000);
   expect(label()).toMatch(/^C,/);
@@ -223,14 +225,16 @@ test("a drag mid-fade cancels the fade", async () => {
   expect(screen.getAllByTestId("events-slide")).toHaveLength(1);
 });
 
-test("pan only claims sideways drags while visible with 2+ events", async () => {
+test("pan only claims up-and-down drags while visible with 2+ events", async () => {
   const r = await render(ui(three));
-  expect(claims(30, 2)).toBe(true);
-  expect(claims(5, 30)).toBe(false);
+  expect(claims(2, 30)).toBe(true);
+  expect(claims(2, -30)).toBe(true);
+  expect(claims(30, 5)).toBe(false); // sideways: not the banner's
+  expect(claims(1, 6)).toBe(false); // too small to tell yet
   await r.rerender(ui(three, false));
-  expect(claims(30, 2)).toBe(false);
+  expect(claims(2, 30)).toBe(false);
   await r.rerender(ui([three[0]]));
-  expect(claims(30, 2)).toBe(false);
+  expect(claims(2, 30)).toBe(false);
 });
 
 test("tap after a swipe opens the new event", async () => {
@@ -264,7 +268,7 @@ test("a tap while a swipe is still gliding in opens the event arriving", async (
   const onPick = jest.fn();
   await render(ui(three, true, onPick));
   await grant();
-  await act(async () => pan().onPanResponderMove!({} as never, gesture({ dx: -1000 })));
+  await act(async () => pan().onPanResponderMove!({} as never, gesture({ dy: -1000 })));
   await release(-1000); // no settle yet: B is still gliding in
   await act(async () => fireEvent.press(card()));
   expect(onPick).toHaveBeenCalledWith(three[1]);
@@ -329,10 +333,15 @@ test("it fades up out of view when hidden", async () => {
 });
 
 // ---- the live banner: events slide up, each one running its own slideshow ----
-test("the banner's timing: 6 s per event, 3 s per photo, a 700 ms slide", () => {
-  expect(EVENTS.intervalMs).toBe(6000);
-  expect(EVENTS.photoMs).toBe(3000);
+test("the banner's timing: 7 s per event, a 700 ms slide, up to 3 photos sharing the 7 s", () => {
+  expect(EVENTS.intervalMs).toBe(7000);
   expect(EVENTS.slideMs).toBe(700);
+  expect(EVENTS.maxPhotos).toBe(3);
+  // each photo's turn, crossfade included, is an even share of the 7 s
+  expect(bannerPhotoMs(1) + KEN_BURNS.fadeMs).toBe(7000);
+  expect(bannerPhotoMs(2) + KEN_BURNS.fadeMs).toBe(3500);
+  expect(bannerPhotoMs(3) + KEN_BURNS.fadeMs).toBeCloseTo(7000 / 3);
+  expect(bannerPhotoMs(9)).toBe(bannerPhotoMs(3));
 });
 
 test("the next event starts its slide-up exactly one card-height below, then takes over", async () => {
@@ -350,15 +359,88 @@ test("the next event starts its slide-up exactly one card-height below, then tak
   expect(label()).toMatch(/^B,/);
 });
 
-test("each event runs its own photo slideshow, which advances within its 6 s", async () => {
+const shownPhoto = () => JSON.stringify(screen.getAllByTestId("kb-photo-base")[0].props.source);
+
+test("two photos share the event's 7 s: the second shows halfway through", async () => {
   await render(ui([ev("a", "A", ["https://img/1", "https://img/2"]), ev("b", "B")]));
-  await advance(EVENTS.photoMs + 900);
-  expect(JSON.stringify(screen.getAllByTestId("kb-photo-base")[0].props.source)).toContain("https://img/2");
+  await advance(3500);
+  expect(shownPhoto()).toContain("https://img/2");
   expect(label()).toMatch(/^A,/);
+});
+
+test("the last photo stays until the next event slides up (no jump back to the cover)", async () => {
+  await render(ui([ev("a", "A", ["https://img/1", "https://img/2", "https://img/3"]), ev("b", "B")]));
+  for (let t = 0; t < EVENTS.intervalMs - 50; t += 250) await advance(Math.min(250, EVENTS.intervalMs - 50 - t));
+  expect(shownPhoto()).toContain("https://img/3");
+  expect(label()).toMatch(/^A,/);
+});
+
+test("an event with many photos shows only its first 3 on the banner", async () => {
+  const many = ["https://img/1", "https://img/2", "https://img/3", "https://img/4", "https://img/5"];
+  await render(ui([ev("a", "A", many), ev("b", "B")]));
+  const seen = new Set<string>();
+  for (let t = 0; t < EVENTS.intervalMs - 50; t += 250) {
+    await advance(250);
+    screen.getAllByTestId(/^kb-photo-/).forEach((el) => seen.add(JSON.stringify(el.props.source)));
+  }
+  expect([...seen].some((x) => x.includes("https://img/3"))).toBe(true);
+  expect([...seen].some((x) => x.includes("https://img/4") || x.includes("https://img/5"))).toBe(false);
 });
 
 test("a hidden banner's slideshow stands still", async () => {
   await render(ui([ev("a", "A", ["https://img/1", "https://img/2"])], false));
-  await advance(EVENTS.photoMs * 3);
+  await advance(EVENTS.intervalMs - 100);
   expect(JSON.stringify(screen.getAllByTestId("kb-photo-base", { includeHiddenElements: true })[0].props.source)).toContain("https://img/1");
+});
+
+// On Android, swapping a native-driven value for a plain number can leave the view where the
+// animation left it (off the card, so the banner looks blank). The drag layer keeps the drag
+// value attached at all times and is put back to 0 after each swipe.
+test("the drag layer follows the finger, and is back in the middle after a swipe", async () => {
+  const { StyleSheet } = require("react-native");
+  const dragY = () =>
+    (StyleSheet.flatten(screen.getByTestId("events-drag").props.style).transform as Record<string, number>[])[0].translateY;
+  await render(ui(three));
+  expect(dragY()).toBe(0);
+  await grant();
+  await act(async () => pan().onPanResponderMove!({} as never, gesture({ dy: -50 })));
+  expect(dragY()).toBe(-50);
+  await release(-1000);
+  await advance(EVENTS.settleMs);
+  expect(label()).toMatch(/^B,/);
+  expect(dragY()).toBe(0);
+});
+
+// The same goes for the slide-up: the current event's layer keeps the slide value attached
+// after each switch (put back to 0), rather than swapping it for a plain 0.
+test("after an automatic switch the current event's layer is still tied to the slide, back at 0", async () => {
+  const { StyleSheet } = require("react-native");
+  const slideY = () => {
+    // the Animated.View's own props (the host view below it only sees numbers)
+    let f = screen.getByTestId("events-current").unstable_fiber;
+    while (f && f.type?.displayName !== "Animated(View)") f = f.return;
+    const style = StyleSheet.flatten(f!.memoizedProps.style);
+    return (style.transform as Record<string, unknown>[])[0].translateY as { __getValue?: () => number };
+  };
+  await render(ui(three));
+  await advance(EVENTS.intervalMs); // the slide begins (its own render, as on a phone)
+  await advance(EVENTS.slideMs); // and lands
+  expect(label()).toMatch(/^B,/);
+  expect(typeof slideY().__getValue).toBe("function");
+  expect(slideY().__getValue!()).toBe(0);
+});
+
+test("a sideways drag on the banner is neither a swipe nor a tap", async () => {
+  const onPick = jest.fn();
+  await render(ui(three, true, onPick));
+  const at = (pageX: number, pageY: number) => ({ nativeEvent: { pageX, pageY, touches: [] } });
+  await act(async () => fireEvent(card(), "touchStart", at(100, 100)));
+  await act(async () => fireEvent(card(), "touchMove", at(160, 103)));
+  await act(async () => fireEvent.press(card()));
+  expect(onPick).not.toHaveBeenCalled();
+  expect(label()).toMatch(/^A,/);
+  // a plain tap afterwards still opens it
+  await act(async () => fireEvent(card(), "touchStart", at(100, 100)));
+  await act(async () => fireEvent.press(card()));
+  expect(onPick).toHaveBeenCalledWith(three[0]);
 });

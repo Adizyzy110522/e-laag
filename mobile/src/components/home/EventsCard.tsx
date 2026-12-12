@@ -1,18 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { fonts, motion, palette, radius, type, useTheme } from "../../theme/brand";
 import { cardLabel, cardWhen } from "../../data/events";
 import type { Event } from "../../../../shared/events";
-import { KenBurns } from "../KenBurns";
-import { dragClaims } from "./Carousel";
+import { KEN_BURNS, KenBurns } from "../KenBurns";
 
 /** Tunables for the Home events card (tune on the device). */
 export const EVENTS = {
-  intervalMs: 6000, // how long each event stays before the next slides up
+  intervalMs: 7000, // how long each event stays before the next slides up
   slideMs: 700, // the next event sliding up into place
-  photoMs: 3000, // each photo inside an event's own slideshow
+  maxPhotos: 3, // an event's first few photos share its time on the banner
+  claimPx: 10, // how far a drag goes up or down before the banner takes it
   inMs: 650, // the card fading down into place, alongside the carousel's entry
   outMs: 250, // the card fading up out of view
   rise: 12, // how far above its spot the card starts, and drifts back up to as it leaves
@@ -23,22 +23,39 @@ export const EVENTS = {
 } as const;
 
 /**
- * Where a swipe lands when the finger lets go: 1 = next event, -1 = previous,
- * 0 = spring back. It moves on past a quarter of the card's width, or on a flick.
+ * Where a swipe lands when the finger lets go: 1 = next event (swiped up), -1 = previous
+ * (swiped down), 0 = spring back. It moves on past a quarter of the card's height, or on a flick.
  */
-export function swipeTarget(dx: number, vx: number, width: number): -1 | 0 | 1 {
-  if (dx < -width / 4 || vx < -0.5) return 1;
-  if (dx > width / 4 || vx > 0.5) return -1;
+export function swipeTarget(dy: number, vy: number, height: number): -1 | 0 | 1 {
+  if (dy < -height / 4 || vy < -0.5) return 1;
+  if (dy > height / 4 || vy > 0.5) return -1;
   return 0;
 }
+
+/** True once a drag is clearly up or down (sideways ones are left to the screen). */
+const claimsDrag = (dx: number, dy: number) => Math.abs(dy) > EVENTS.claimPx && Math.abs(dy) > Math.abs(dx);
+
+/**
+ * How long each photo shows before the next crossfades in, so that an event's photos (up to
+ * `maxPhotos`) share its time on the banner evenly; one photo just zooms the whole time.
+ */
+export const bannerPhotoMs = (n: number) => EVENTS.intervalMs / Math.min(Math.max(n, 1), EVENTS.maxPhotos) - KEN_BURNS.fadeMs;
 
 /** One event's photos and words. Text sits on a photo, so it's parchment in both themes. */
 function Slide({ e, where, label, active }: { e: Event; where: string; label: string; active: boolean }) {
   return (
     // the solid backing hides the slide below, even before this photo has loaded
     <View testID="events-slide" style={[StyleSheet.absoluteFill, s.slide]}>
-      {/* Its own slideshow, starting from the cover; an event with no photos gets a calm calendar tile. */}
-      <KenBurns images={e.images} photoMs={EVENTS.photoMs} active={active} icon="calendar-star" style={StyleSheet.absoluteFill} />
+      {/* Its own slideshow of its first few photos, starting from the cover and staying on the
+          last one until the next event arrives; an event with no photos gets a calm calendar tile. */}
+      <KenBurns
+        images={e.images.slice(0, EVENTS.maxPhotos)}
+        photoMs={bannerPhotoMs(e.images.length)}
+        active={active}
+        loop={false}
+        icon="calendar-star"
+        style={StyleSheet.absoluteFill}
+      />
       <LinearGradient colors={["rgba(11,11,12,0)", "rgba(11,11,12,0.75)"]} style={StyleSheet.absoluteFill} />
       <View style={s.text}>
         <Text style={[type.label, s.light]}>{label}</Text>
@@ -60,9 +77,9 @@ function Slide({ e, where, label, active }: { e: Event; where: string; label: st
  * `visible` turns on (after `delayMs`, if any) and up out of view when it turns off; the slideshow
  * only runs while it's visible. Tapping it hands the showing event to `onPick`.
  *
- * It can also be swiped sideways: the events slide under the finger, and on
- * release the card moves to the next or previous one (or springs back). Each
- * swipe starts the slideshow's wait again.
+ * It can also be swiped up (next event) or down (previous): the events slide under the
+ * finger, the same way they move on their own, and on release the card moves on (or springs
+ * back). Each swipe starts the wait again.
  */
 export function EventsCard({
   events,
@@ -91,26 +108,25 @@ export function EventsCard({
   const [coming, setComing] = useState<number | null>(null); // the event sliding up from below
   const show = useRef(new Animated.Value(0)).current;
   const slideUp = useRef(new Animated.Value(0)).current; // 0 → 1 as the next event slides into place
-  const drag = useRef(new Animated.Value(0)).current; // how far the slides are dragged sideways
+  const drag = useRef(new Animated.Value(0)).current; // how far the slides are dragged up or down
   const [dragging, setDragging] = useState(false);
   const [swipes, setSwipes] = useState(0); // counts finished swipes, so the slideshow waits again
-  const { width: windowW } = useWindowDimensions();
-  const [cardW, setCardW] = useState(0);
-  const width = cardW || windowW; // the window's width until the card has been measured
   // if the list got shorter, start again from the first event
   const i = index < events.length ? index : 0;
   const count = events.length;
 
   // The drag handlers are made once, so they read the latest values from here
   const landing = useRef<number | null>(null); // where a swipe that's still gliding will land
-  const now = useRef({ visible, count, i, width });
-  now.current = { visible, count, i, width };
+  // Where the finger went down, and whether it has since moved too far for a tap
+  const touch = useRef({ x: 0, y: 0, moved: false });
+  const now = useRef({ visible, count, i, height });
+  now.current = { visible, count, i, height };
   const pan = useMemo(() => {
-    const settle = (dx: number, vx: number) => {
-      const { visible: on, count: n, i: at, width: w } = now.current;
-      const t = on ? swipeTarget(dx, vx, w) : 0; // hidden mid-drag: just go back
+    const settle = (dy: number, vy: number) => {
+      const { visible: on, count: n, i: at, height: h } = now.current;
+      const t = on ? swipeTarget(dy, vy, h) : 0; // hidden mid-drag: just go back
       landing.current = (at + t + n) % n;
-      Animated.timing(drag, { toValue: -t * w, duration: EVENTS.settleMs, easing: motion.ease, useNativeDriver: true }).start(
+      Animated.timing(drag, { toValue: -t * h, duration: EVENTS.settleMs, easing: motion.ease, useNativeDriver: true }).start(
         () => {
           landing.current = null;
           setIndex((at + t + n) % n);
@@ -120,16 +136,16 @@ export function EventsCard({
       );
     };
     return PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => now.current.visible && now.current.count > 1 && dragClaims(g.dx, g.dy),
+      onMoveShouldSetPanResponder: (_, g) => now.current.visible && now.current.count > 1 && claimsDrag(g.dx, g.dy),
       onPanResponderGrant: () => {
         drag.setValue(0);
         setDragging(true); // stops the slideshow's timer and any fade in progress
       },
-      onPanResponderMove: (_, g) => drag.setValue(g.dx),
+      onPanResponderMove: (_, g) => drag.setValue(g.dy),
       // keep the swipe once it's ours; otherwise the screen can take it mid-drag and it springs back
       onPanResponderTerminationRequest: () => false,
-      onPanResponderRelease: (_, g) => settle(g.dx, g.vx),
-      onPanResponderTerminate: (_, g) => settle(g.dx, g.vx),
+      onPanResponderRelease: (_, g) => settle(g.dy, g.vy),
+      onPanResponderTerminate: (_, g) => settle(g.dy, g.vy),
     });
   }, [drag]);
 
@@ -138,9 +154,15 @@ export function EventsCard({
     if (!dragging) drag.setValue(0);
   }, [dragging, drag]);
 
+  // Once no event is sliding up (it landed, or was dropped), the current one sits back in the
+  // middle, in the same frame it switches over
+  useLayoutEffect(() => {
+    if (coming === null) slideUp.setValue(0);
+  }, [coming, slideUp]);
+
   // Load every photo ahead, so the next event (and its slideshow) never arrives blank
   useEffect(() => {
-    const photos = events.flatMap((e) => e.images);
+    const photos = events.flatMap((e) => e.images.slice(0, EVENTS.maxPhotos));
     if (photos.length) Image.prefetch(photos, "disk");
   }, [events]);
 
@@ -210,36 +232,46 @@ export function EventsCard({
         pointerEvents={visible ? "auto" : "none"}
         accessibilityRole="button"
         accessibilityLabel={`${e.title}, ${where(e)}`}
-        // a tap while a swipe is still gliding opens the event that's arriving
-        onPress={() => onPick(events[landing.current ?? i] ?? e)}
-        onLayout={(ev) => setCardW(ev.nativeEvent.layout.width)}
+        onTouchStart={(ev) => (touch.current = { x: ev.nativeEvent.pageX, y: ev.nativeEvent.pageY, moved: false })}
+        onTouchMove={(ev) => {
+          const { x, y } = touch.current;
+          if (Math.hypot(ev.nativeEvent.pageX - x, ev.nativeEvent.pageY - y) > EVENTS.claimPx) touch.current.moved = true;
+        }}
+        // a drag that isn't a swipe (sideways) isn't a tap either; a tap while a swipe is still
+        // gliding opens the event that's arriving
+        onPress={() => {
+          if (!touch.current.moved) onPick(events[landing.current ?? i] ?? e);
+        }}
         style={({ pressed }) => [s.card, { height }, pressed && { opacity: 0.9, transform: [{ scale: 0.985 }] }]}
       >
-        {/* The current slide always stays mounted (Android drops a touch whose view
-            disappears), and while dragging its neighbours sit on either side */}
-        <Animated.View
-          testID="events-current"
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              transform: [
-                { translateX: drag },
-                // while the next event slides up, this one is pushed up and away
-                { translateY: top && !dragging ? slideUp.interpolate({ inputRange: [0, 1], outputRange: [0, -height] }) : 0 },
-              ],
-            },
-          ]}
-        >
-          <Slide e={e} where={where(e)} label={label(e)} active={visible} />
-          {dragging &&
-            [-1, 1].map((d) => {
-              const x = events[(i + d + count) % count];
-              return (
-                <View key={d} style={{ position: "absolute", top: 0, bottom: 0, left: d * width, width }}>
-                  <Slide e={x} where={where(x)} label={label(x)} active={false} />
-                </View>
-              );
-            })}
+        {/* The current slide always stays mounted (Android drops a touch whose view disappears),
+            and while dragging its neighbours wait above and below. This layer is always tied to
+            the drag value (put back to 0 after a swipe): swapping it for a plain 0 can leave the
+            slide parked off the card on Android. */}
+        <Animated.View testID="events-drag" style={[StyleSheet.absoluteFill, { transform: [{ translateY: drag }] }]}>
+          <Animated.View
+            testID="events-current"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                // pushed up and away while the next event slides up. Always tied to the slide
+                // value (put back to 0 at each handover), for the same Android reason as above
+                transform: [{ translateY: slideUp.interpolate({ inputRange: [0, 1], outputRange: [0, -height] }) }],
+              },
+            ]}
+          >
+            <Slide e={e} where={where(e)} label={label(e)} active={visible} />
+            {dragging &&
+              [-1, 1].map((d) => {
+                const x = events[(i + d + count) % count];
+                return (
+                  // the previous event waits above, the next one below
+                  <View key={d} style={{ position: "absolute", left: 0, right: 0, top: d * height, height }}>
+                    <Slide e={x} where={where(x)} label={label(x)} active={false} />
+                  </View>
+                );
+              })}
+          </Animated.View>
         </Animated.View>
         {top && !dragging && (
           <Animated.View
