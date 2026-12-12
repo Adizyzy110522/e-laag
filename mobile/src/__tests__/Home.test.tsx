@@ -233,12 +233,18 @@ test("closing the areas: the cards go, then the carousel enters as the bar settl
 // includes the hidden card too (it's hidden from screen readers while Areas or search is up)
 const eventsCard = () => screen.getByTestId("events-card", { includeHiddenElements: true });
 
-test("after the intro the events card shows and opens that event's page", async () => {
+test("after the intro the events card shows, and opens All events with that event first", async () => {
   await home();
   expect(eventsCard().props.pointerEvents).toBe("auto");
   await act(async () => fireEvent.press(eventsCard()));
   await settle();
-  expect(mockPush).toHaveBeenCalledWith("/event/bato-fiesta");
+  expect(mockPush).toHaveBeenCalledWith("/events?first=bato-fiesta");
+});
+
+test("the events banner sits a little in from the screen's sides", async () => {
+  await home();
+  const wrap = screen.getByTestId("events-wrap");
+  expect(wrap.props.style).toMatchObject({ left: 20, right: 20 });
 });
 
 test("card stops taking taps when Areas opens, and comes back when it closes", async () => {
@@ -249,6 +255,19 @@ test("card stops taking taps when Areas opens, and comes back when it closes", a
   await back();
   await settle();
   expect(eventsCard().props.pointerEvents).toBe("auto");
+});
+
+test("closing the areas: the banner waits for the cards to go, then enters with the carousel", async () => {
+  await home();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle();
+  await act(async () => fireEvent.press(screen.getByLabelText("Close areas")));
+  await settle(500); // cards still going: neither is back yet
+  expect(eventsCard().props.pointerEvents).toBe("none");
+  expect(carouselShowing()).toBe(false);
+  await settle(300); // t=800: cards gone → banner and carousel enter together
+  expect(eventsCard().props.pointerEvents).toBe("auto");
+  expect(carouselShowing()).toBe(true);
 });
 
 test("card stops taking taps when typing, and comes back on back", async () => {
@@ -297,7 +316,7 @@ test("with nothing on today, the card shows an event coming up and opens it", as
   expect(screen.getByText(/^Coming up · /)).toBeTruthy();
   await act(async () => fireEvent.press(eventsCard()));
   await settle();
-  expect(mockPush).toHaveBeenCalledWith("/event/bato-sinulog");
+  expect(mockPush).toHaveBeenCalledWith("/events?first=bato-sinulog");
 });
 
 test("the card's holder lets touches through to the search list below", async () => {

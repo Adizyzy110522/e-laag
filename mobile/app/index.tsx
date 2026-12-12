@@ -492,8 +492,9 @@ export default function Home() {
   const eventsTop = insets.top + 16 + 28 + 20;
   const eventsH = Math.min(EVENTS.cardH, greetTop - 24 - eventsTop);
   const showEvents = today.length > 0 && eventsH >= EVENTS.minH;
-  // it shows only while Home is at rest, and follows the carousel in
-  const eventsVisible = introSettled && mode === "idle" && !isOpen;
+  // it shows only while Home is at rest, and enters and leaves on the carousel's own cue
+  // (after the intro, after the area cards go, after search closes)
+  const eventsVisible = carouselVisible && mode === "idle" && !isOpen;
   const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
   const carouselTop = Math.max(barBottom + 24, barBottom + (handleTop - barBottom - CAROUSEL.cardH) / 2);
 
@@ -662,21 +663,21 @@ export default function Home() {
         </Pressable>
       </Animated.View>
 
-      {/* Events on today: a fixed card that slideshows through them */}
+      {/* Events on today (or coming up): a banner that slideshows through them */}
       {showEvents && (
         <View
           testID="events-wrap"
           pointerEvents="box-none"
-          style={{ position: "absolute", top: eventsTop, left: PAD, right: PAD }}
+          style={{ position: "absolute", top: eventsTop, left: EVENTS.sideInset, right: EVENTS.sideInset }}
         >
           <EventsCard
             events={today}
             areaName={areaName}
             visible={eventsVisible}
-            delayMs={CAROUSEL.entryMs}
             height={eventsH}
             opacity={shown}
-            onPick={(e) => leave(() => router.push(`/event/${e.id}`))}
+            // opens All events, with the event the banner was showing at the top
+            onPick={(e) => leave(() => router.push(`/events?first=${encodeURIComponent(e.id)}`))}
           />
         </View>
       )}

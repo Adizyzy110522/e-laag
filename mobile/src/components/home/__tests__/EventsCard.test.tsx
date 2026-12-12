@@ -283,3 +283,41 @@ test("an event that's on reads 'Happening today'", async () => {
   await render(ui([ev("a", "A")]));
   expect(screen.getByText("Happening today")).toBeTruthy();
 });
+
+test("the banner has gently rounded corners and no side masks", async () => {
+  await render(ui([ev("a", "A")]));
+  expect(screen.queryByTestId("events-mask-left")).toBeNull();
+  expect(screen.queryByTestId("events-mask-right")).toBeNull();
+  const style = [card().props.style].flat(3);
+  expect(style).toEqual(expect.arrayContaining([expect.objectContaining({ borderRadius: 6 })]));
+});
+
+test("the banner is a bit taller now, like the carousel's cards", () => {
+  expect(EVENTS.cardH).toBe(160);
+});
+
+// ---- intro and outro: a subtle fade up in, a fade down out ----
+const wrapStyle = () => {
+  const { StyleSheet } = require("react-native");
+  return StyleSheet.flatten(screen.getByTestId("events-card-wrap", { includeHiddenElements: true }).props.style);
+};
+const lift = () => (wrapStyle().transform as { translateY: number }[])[0].translateY;
+
+test("it fades up into place as soon as it's shown, with no wait", async () => {
+  const r = await render(ui(three, false));
+  expect(lift()).toBe(EVENTS.rise); // waiting a little below its spot
+  expect(wrapStyle().opacity).toBe(0);
+  await r.rerender(ui(three, true));
+  await advance(EVENTS.inMs);
+  expect(lift()).toBe(0);
+  expect(wrapStyle().opacity).toBe(1);
+});
+
+test("it fades down out of view when hidden", async () => {
+  const r = await render(ui(three, true));
+  await advance(EVENTS.inMs);
+  await r.rerender(ui(three, false));
+  await advance(EVENTS.outMs);
+  expect(lift()).toBe(EVENTS.rise);
+  expect(wrapStyle().opacity).toBe(0);
+});

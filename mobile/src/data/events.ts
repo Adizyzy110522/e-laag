@@ -74,6 +74,26 @@ export function areaEvents(events: Event[], areaId: string, now: Date): Event[] 
 export const areaEventLabel = (e: Event, now: Date) =>
   notStarted(e, now) ? `Coming up · ${rangeText(e.start, e.end)}` : `On now · ${eventWhen(e, now)}`;
 
+/**
+ * The All events page's list: the event the Home banner was showing pinned first (when it's
+ * still there and hasn't ended), then the rest on now, then the rest coming up by start date.
+ * Ended events are left out, and the pinned one isn't repeated below.
+ */
+export function allEvents(
+  events: Event[],
+  firstId: string | undefined,
+  now: Date,
+): { first: Event | null; onNow: Event[]; comingUp: Event[] } {
+  const live = events.filter((e) => !eventHasEnded(e, now));
+  const first = live.find((e) => e.id === firstId) ?? null;
+  const rest = live.filter((e) => e !== first);
+  return {
+    first,
+    onNow: rest.filter((e) => !notStarted(e, now)),
+    comingUp: rest.filter((e) => notStarted(e, now)).sort((a, b) => a.start.localeCompare(b.start)),
+  };
+}
+
 // The day before `now`, on the phone's calendar.
 const yesterdayOf = (now: Date) => dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
 

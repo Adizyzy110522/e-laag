@@ -1,6 +1,7 @@
 import type { Activity, Event } from "../../../../shared/events";
 import { validateEvent } from "../../../../shared/events";
 import {
+  allEvents,
   areaEventLabel,
   areaEvents,
   cardLabel,
@@ -96,6 +97,37 @@ test("areaEventLabel: on now vs coming up", () => {
   expect(areaEventLabel(ev({ end: "2026-12-14" }), now)).toBe("On now · Until Dec 14");
   expect(areaEventLabel(ev({ start: "2027-01-05", end: "2027-01-14" }), now)).toBe("Coming up · Jan 5 – Jan 14");
   expect(areaEventLabel(ev({ start: "2027-01-05", end: "2027-01-05" }), now)).toBe("Coming up · Jan 5");
+});
+
+describe("allEvents", () => {
+  const now = at(2026, 12, 12);
+  const onA = ev({ id: "onA", areaId: "bato" });
+  const onB = ev({ id: "onB", areaId: "matalom", start: "2026-12-12", end: "2026-12-12" });
+  const later = ev({ id: "later", start: "2027-03-01", end: "2027-03-02" });
+  const soon = ev({ id: "soon", start: "2026-12-20", end: "2026-12-21" });
+  const ended = ev({ id: "ended", start: "2026-11-01", end: "2026-11-02" });
+  const ids = (xs: Event[]) => xs.map((x) => x.id);
+
+  test("groups on now and coming up (by start), dropping ended events", () => {
+    const r = allEvents([later, ended, onA, soon, onB], undefined, now);
+    expect(r.first).toBeNull();
+    expect(ids(r.onNow)).toEqual(["onA", "onB"]);
+    expect(ids(r.comingUp)).toEqual(["soon", "later"]);
+  });
+
+  test("the pinned event comes first and isn't repeated in its group", () => {
+    const r = allEvents([later, onA, soon, onB], "soon", now);
+    expect(r.first?.id).toBe("soon");
+    expect(ids(r.comingUp)).toEqual(["later"]);
+    expect(ids(r.onNow)).toEqual(["onA", "onB"]);
+  });
+
+  test("a pinned event that's gone or ended is skipped", () => {
+    expect(allEvents([onA], "missing", now).first).toBeNull();
+    const r = allEvents([onA, ended], "ended", now);
+    expect(r.first).toBeNull();
+    expect(ids(r.onNow)).toEqual(["onA"]);
+  });
 });
 
 test("eventWhen", () => {

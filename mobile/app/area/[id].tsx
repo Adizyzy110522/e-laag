@@ -1,5 +1,4 @@
 import {
-  ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -14,7 +13,6 @@ import {
   Text,
   useWindowDimensions,
   View,
-  ViewStyle,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -24,77 +22,15 @@ import {
   useRouter,
 } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fonts, motion, type, useTheme } from "../../src/theme/brand";
+import { fonts, type, useTheme } from "../../src/theme/brand";
 import { Card, SearchField } from "../../src/components/ui";
 import { areas } from "../../src/data/mock";
 import { usePlaces } from "../../src/data/places";
 import { areaEventLabel, areaEvents } from "../../src/data/events";
 import { AreaEventCard } from "../../src/components/event/AreaEventCard";
+import { Reveal } from "../../src/components/Reveal";
 
 const inOut = Easing.bezier(0.65, 0, 0.35, 1);
-
-// Fades up when it appears, fades out (drifting slightly up) when the page is left.
-// `index` staggers the exit so cards leave one after another.
-function Reveal({
-  delay = 0,
-  index = 0,
-  exit,
-  children,
-  style,
-}: {
-  delay?: number;
-  index?: number;
-  exit: Animated.Value;
-  children: ReactNode;
-  style?: ViewStyle;
-}) {
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(v, {
-      toValue: 1,
-      duration: motion.base,
-      delay,
-      easing: motion.ease,
-      useNativeDriver: true,
-    }).start();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const s = Math.min(index, 7) * 0.06;
-  const out = exit.interpolate({
-    inputRange: [s, s + 0.5],
-    outputRange: [0, 1],
-    extrapolate: "clamp",
-  });
-  return (
-    <Animated.View
-      style={[
-        style,
-        {
-          opacity: Animated.multiply(
-            v,
-            out.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-          ),
-          transform: [
-            {
-              translateY: v.interpolate({
-                inputRange: [0, 1],
-                outputRange: [24, 0],
-              }),
-            },
-            {
-              translateY: out.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, -16],
-              }),
-            },
-          ],
-        },
-      ]}
-    >
-      {children}
-    </Animated.View>
-  );
-}
 
 export default function AreaScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

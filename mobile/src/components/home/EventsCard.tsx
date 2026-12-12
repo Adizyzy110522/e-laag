@@ -12,9 +12,11 @@ import { dragClaims } from "./Carousel";
 export const EVENTS = {
   intervalMs: 5000, // how long each event stays before the next fades in
   fadeMs: 600, // the crossfade between two events
-  inMs: 500, // the card fading in
-  outMs: 200, // the card fading out (quick, so the lifting search bar never meets it)
-  cardH: 132,
+  inMs: 650, // the card fading up into place, alongside the carousel's entry
+  outMs: 250, // the card fading down out of view (quick, so the lifting search bar never meets it)
+  rise: 12, // how far below its spot the card starts, and sinks to as it leaves
+  cardH: 160, // the carousel's card height, so the two read as a pair
+  sideInset: 20, // how far the banner sits in from each side of the screen
   minH: 96, // below this the screen is too short, and Home leaves the card out
   settleMs: 300, // after a swipe, the slide gliding the rest of the way (or back)
 } as const;
@@ -58,8 +60,8 @@ function Slide({ e, where, label }: { e: Event; where: string; label: string }) 
 
 /**
  * A card that stays in one place and slideshows through Home's events (today's, or the ones coming up): every
- * few seconds the next event fades in on top, then takes over. It fades in when
- * `visible` turns on (after `delayMs`) and out when it turns off; the slideshow
+ * few seconds the next event fades in on top, then takes over. It fades up into place when
+ * `visible` turns on (after `delayMs`, if any) and down out of view when it turns off; the slideshow
  * only runs while it's visible. Tapping it hands the showing event to `onPick`.
  *
  * It can also be swiped sideways: the events slide under the finger, and on
@@ -141,14 +143,14 @@ export function EventsCard({
     if (covers.length) Image.prefetch(covers, "disk");
   }, [events]);
 
-  // Fade the whole card in (after the delay) or out
+  // Fade the whole card up into place (after any delay), or down out of view
   useEffect(() => {
+    const rise = Animated.timing(show, { toValue: 1, duration: EVENTS.inMs, easing: motion.ease, useNativeDriver: true });
     const anim = visible
-      ? Animated.sequence([
-          Animated.delay(delayMs),
-          Animated.timing(show, { toValue: 1, duration: EVENTS.inMs, easing: motion.ease, useNativeDriver: true }),
-        ])
-      : Animated.timing(show, { toValue: 0, duration: EVENTS.outMs, useNativeDriver: true });
+      ? delayMs > 0
+        ? Animated.sequence([Animated.delay(delayMs), rise])
+        : rise
+      : Animated.timing(show, { toValue: 0, duration: EVENTS.outMs, easing: motion.ease, useNativeDriver: true });
     anim.start();
     return () => anim.stop();
   }, [visible, delayMs, show]);
@@ -189,7 +191,12 @@ export function EventsCard({
       pointerEvents={visible ? "box-none" : "none"}
       importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
       accessibilityElementsHidden={!visible}
-      style={{ height, opacity: Animated.multiply(show, opacity ?? 1) }}
+      style={{
+        height,
+        opacity: Animated.multiply(show, opacity ?? 1),
+        // the same value moves it: up from a little below as it fades in, back down as it fades out
+        transform: [{ translateY: show.interpolate({ inputRange: [0, 1], outputRange: [EVENTS.rise, 0] }) }],
+      }}
       {...pan.panHandlers}
     >
       <Pressable
@@ -237,13 +244,13 @@ const s = StyleSheet.create({
   slide: { backgroundColor: palette.inkSurface },
   card: {
     flex: 1,
-    borderRadius: radius.md,
+    borderRadius: radius.sm, // gently rounded, like the carousel's cards
     overflow: "hidden",
     backgroundColor: palette.inkSurface,
   },
-  text: { position: "absolute", left: 16, right: 56, bottom: 14, gap: 4 },
+  text: { position: "absolute", left: 16, right: 56, bottom: 16, gap: 4 },
   light: { color: palette.parchment },
   title: { fontFamily: fonts.bold, fontSize: 20, letterSpacing: -0.4 },
-  dots: { position: "absolute", right: 16, bottom: 18, flexDirection: "row", gap: 6 },
+  dots: { position: "absolute", right: 16, bottom: 20, flexDirection: "row", gap: 6 },
   dot: { width: 6, height: 6, borderRadius: radius.dot, backgroundColor: palette.parchment },
 });
