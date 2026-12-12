@@ -2,22 +2,40 @@ import { act, render } from "@testing-library/react-native";
 import { AppState, Text } from "react-native";
 import { PlacesProvider, usePlaces, type PlaceStore, type PlaceFetchers } from "../places";
 import { places as samplePlaces, type Place } from "../mock";
+import type { Event } from "../../../../shared/events";
+import type { Badge } from "../../../../shared/badges";
 
-// A tiny in-memory stand-in for the phone's key-value store.
-function fakeStore(initial?: string): PlaceStore & { saved: string | null } {
-  const s = {
-    saved: initial ?? null,
-    getItemSync: () => s.saved,
-    setItemSync: (_k: string, v: string) => {
-      s.saved = v;
+// A tiny in-memory stand-in for the phone's key-value store. `initial` is what's saved under
+// "elaag-content"; `legacy` is an old "elaag-places" copy from before events.
+function fakeStore(initial?: string, legacy?: string): PlaceStore & { saved: string | null; data: Map<string, string> } {
+  const data = new Map<string, string>();
+  if (initial !== undefined) data.set("elaag-content", initial);
+  if (legacy !== undefined) data.set("elaag-places", legacy);
+  return {
+    data,
+    get saved() {
+      return data.get("elaag-content") ?? null;
     },
+    getItemSync: (k: string) => data.get(k) ?? null,
+    setItemSync: (k: string, v: string) => void data.set(k, v),
   };
-  return s;
 }
 
 const one = (id: string, name = id): Place => ({ ...samplePlaces[0], id, name });
+const event = (id: string, title = id): Event => ({
+  id,
+  areaId: "bato",
+  title,
+  images: [],
+  start: "2026-12-08",
+  end: "2026-12-21",
+  details: "",
+  activities: [],
+  partnerPlaceIds: [],
+  sponsors: [],
+});
 
-function fakeFetchers(version: number, list: Place[]): PlaceFetchers & { versionCalls: number; placeCalls: number } {
+function fakeFetchers(version: number, list: Place[], events: Event[] = [], badges: Badge[] = []): PlaceFetchers & { versionCalls: number; placeCalls: number } {
   const f = {
     versionCalls: 0,
     placeCalls: 0,
@@ -25,9 +43,9 @@ function fakeFetchers(version: number, list: Place[]): PlaceFetchers & { version
       f.versionCalls++;
       return version;
     },
-    fetchPlaces: async () => {
+    fetchContent: async () => {
       f.placeCalls++;
-      return { version, places: list };
+      return { version, places: list, events, badges };
     },
   };
   return f;
@@ -63,10 +81,13 @@ describe("usePlaces", () => {
   });
 
   it("starts from a saved copy with a higher version", async () => {
-    const store = fakeStore(JSON.stringify({ version: 9, places: [one("x", "Saved")] }));
+    const store = fakeStore(JSON.stringify({ version: 9, places: [one("x", "Saved")], events: [event("e", "Saved fiesta")] }));
     await mount(store, fakeFetchers(9, []));
     expect(latest.version).toBe(9);
     expect(latest.places.map((p) => p.name)).toEqual(["Saved"]);
+    expect(latest.events.map((e) => e.title)).toEqual(["Saved fiesta"]);
+    expect(latest.getEvent("e")?.title).toBe("Saved fiesta");
+    expect(latest.getEvent("nope")).toBeUndefined();
   });
 
   it("ignores a saved copy that isn't JSON or isn't a place list", async () => {
@@ -78,17 +99,52 @@ describe("usePlaces", () => {
 
   it("leaves a broken place out of the saved copy, keeping the good ones", async () => {
     const { areaId: _gone, ...broken } = one("b", "Broken");
-    const store = fakeStore(JSON.stringify({ version: 9, places: [one("g", "Good"), broken] }));
+    const store = fakeStore(JSON.stringify({ version: 9, places: [one("g", "Good"), broken], events: [] }));
     await mount(store, fakeFetchers(9, []));
     expect(latest.places.map((p) => p.name)).toEqual(["Good"]);
   });
 
+  it("a saved copy from before badges still loads, with no badges saved", async () => {
+    const store = fakeStore(JSON.stringify({ version: 9, places: [one("x", "Saved")], events: [] }));
+    await mount(store, fakeFetchers(9, []));
+    expect(latest.places.map((p) => p.name)).toEqual(["Saved"]);
+    expect(latest.badges).toEqual([]);
+  });
+
+  it("downloads, keeps and saves the badges with everything else", async () => {
+    const store = fakeStore();
+    const badges = [{ areaId: "bato", shown: false }];
+    await mount(store, fakeFetchers(5, [one("n", "New")], [], badges));
+    expect(latest.badges).toEqual(badges);
+    expect(JSON.parse(store.saved!)).toMatchObject({ version: 5, badges });
+    // And a fresh start reads them back from the phone.
+    await mount(store, fakeFetchers(5, []));
+    expect(latest.badges).toEqual(badges);
+  });
+
   it("swaps in and saves a newer server list", async () => {
     const store = fakeStore();
-    await mount(store, fakeFetchers(5, [one("n", "New")]));
+    await mount(store, fakeFetchers(5, [one("n", "New")], [event("f", "Fiesta")]));
     expect(latest.version).toBe(5);
     expect(latest.places.map((p) => p.name)).toEqual(["New"]);
-    expect(JSON.parse(store.saved!).version).toBe(5);
+    expect(latest.events.map((e) => e.title)).toEqual(["Fiesta"]);
+    expect(JSON.parse(store.saved!)).toMatchObject({ version: 5, events: [{ id: "f" }] });
+  });
+
+  it("a phone with only the old places copy still downloads content once, events included", async () => {
+    const store = fakeStore(undefined, JSON.stringify({ version: 5, places: [one("o", "Old")] }));
+    const f = fakeFetchers(5, [one("n", "New")], [event("f", "Fiesta")]);
+    await mount(store, f);
+    expect(f.placeCalls).toBe(1);
+    expect(latest.events.map((e) => e.title)).toEqual(["Fiesta"]);
+    expect(JSON.parse(store.saved!)).toMatchObject({ version: 5, places: [{ id: "n" }], events: [{ id: "f" }] });
+  });
+
+  it("shows the old places copy while that first download is on its way", async () => {
+    const store = fakeStore(undefined, JSON.stringify({ version: 5, places: [one("o", "Old")] }));
+    await mount(store, { fetchVersion: async () => 5, fetchContent: () => new Promise(() => {}) });
+    expect(latest.places.map((p) => p.name)).toEqual(["Old"]);
+    expect(latest.version).toBe(0);
   });
 
   it("doesn't fetch places when the version is the same", async () => {
@@ -99,32 +155,34 @@ describe("usePlaces", () => {
   });
 
   it("keeps the old list and saved copy when fetching places fails", async () => {
-    const saved = JSON.stringify({ version: 3, places: [one("o", "Old")] });
+    const saved = JSON.stringify({ version: 3, places: [one("o", "Old")], events: [event("e", "Old fiesta")] });
     const store = fakeStore(saved);
     const f: PlaceFetchers = {
       fetchVersion: async () => 4,
-      fetchPlaces: async () => {
+      fetchContent: async () => {
         throw new Error("offline");
       },
     };
     await mount(store, f);
     expect(latest.places.map((p) => p.name)).toEqual(["Old"]);
+    expect(latest.events.map((e) => e.title)).toEqual(["Old fiesta"]);
     expect(store.saved).toBe(saved);
   });
 
-  it("refresh resolves with the newest places", async () => {
+  it("refresh resolves with the newest places and events", async () => {
     let version = 0;
     const f: PlaceFetchers = {
       fetchVersion: async () => version,
-      fetchPlaces: async () => ({ version, places: [one("f", "Fresh")] }),
+      fetchContent: async () => ({ version, places: [one("f", "Fresh")], events: [event("e", "Fresh fiesta")], badges: [] }),
     };
     await mount(fakeStore(), f);
     version = 2;
-    let got: Place[] = [];
+    let got: { places: Place[]; events: Event[] } = { places: [], events: [] };
     await act(async () => {
       got = await latest.refresh(true);
     });
-    expect(got.map((p) => p.name)).toEqual(["Fresh"]);
+    expect(got.places.map((p) => p.name)).toEqual(["Fresh"]);
+    expect(got.events.map((e) => e.title)).toEqual(["Fresh fiesta"]);
   });
 
   it("makes one version request for two refreshes at once", async () => {

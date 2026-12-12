@@ -3,14 +3,25 @@
 // checks, readable ids, photos kept when an update leaves them out), so switching to the live
 // backend later changes nothing for the screens.
 import { validatePlace, type Place, type PlaceInput } from "../../shared/places";
-import { newPlaceId } from "../../shared/ids";
-import { ApiError, type Api, type Inquiry, type PlaceList } from "./api";
+import { validateEvent, type Event, type EventInput } from "../../shared/events";
+import { resolveBadges, validateBadges, type Badge } from "../../shared/badges";
+import { newEventId, newPlaceId } from "../../shared/ids";
+import { ApiError, type Api, type BadgeList, type EventList, type Inquiry, type PlaceList } from "./api";
 import seedPlaces from "./seed/places.json";
+import seedEvents from "./seed/events.json";
 import { sampleInquiries } from "./seed/inquiries";
 
 export type KV = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
 
-type Data = { version: number; places: Place[]; changedAt: Record<string, number>; inquiries: Inquiry[] };
+type Data = {
+  version: number;
+  places: Place[];
+  events: Event[];
+  changedAt: Record<string, number>;
+  inquiries: Inquiry[];
+  /** Missing in copies saved before badges existed; that means nothing saved yet. */
+  badges?: Badge[];
+};
 
 const KEY = "elaag-dev-local-data";
 
@@ -26,10 +37,19 @@ export function createLocalApi(store: KV = phoneKV()): Api {
   async function load(): Promise<Data> {
     if (cache) return cache;
     const raw = await store.getItem(KEY);
-    if (raw) cache = JSON.parse(raw) as Data;
-    else {
-      // First launch: start from the sample places and inquiries, once.
-      cache = { version: 1, places: seedPlaces as Place[], changedAt: {}, inquiries: sampleInquiries };
+    if (raw) {
+      cache = JSON.parse(raw) as Data;
+      // Saved before events existed: give it the sample events, the same way a first launch does.
+      if (!Array.isArray(cache.events)) cache = { ...cache, events: seedEvents as Event[] };
+    } else {
+      // First launch: start from the sample places, events and inquiries, once.
+      cache = {
+        version: 1,
+        places: seedPlaces as Place[],
+        events: seedEvents as Event[],
+        changedAt: {},
+        inquiries: sampleInquiries,
+      };
       await store.setItem(KEY, JSON.stringify(cache));
     }
     return cache;
@@ -47,6 +67,12 @@ export function createLocalApi(store: KV = phoneKV()): Api {
     const result = validatePlace(input);
     if (!result.ok) throw new ApiError("invalid", result.errors);
     return result.place;
+  }
+
+  function checkEvent(input: EventInput) {
+    const result = validateEvent(input);
+    if (!result.ok) throw new ApiError("invalid", result.errors);
+    return result.event;
   }
 
   const unsupported = async () => {
@@ -93,6 +119,42 @@ export function createLocalApi(store: KV = phoneKV()): Api {
         const { [id]: _gone, ...changedAt } = x.changedAt;
         return { ...x, version: x.version + 1, places: x.places.filter((p) => p.id !== id), changedAt };
       });
+    },
+    // Events share the one version number with places, just like on the backend.
+    listEvents: async (): Promise<EventList> => {
+      const d = await load();
+      return { version: d.version, events: d.events };
+    },
+    createEvent: async (input: EventInput) => {
+      const clean = checkEvent(input);
+      const event: Event = { ...clean, id: newEventId(clean.areaId, clean.title) };
+      await change((d) => ({ ...d, version: d.version + 1, events: [...d.events, event] }));
+      return event;
+    },
+    updateEvent: async (id: string, input: EventInput) => {
+      const d = await load();
+      if (!d.events.some((e) => e.id === id)) throw new ApiError("not_found");
+      const event: Event = { ...checkEvent(input), id };
+      await change((x) => ({ ...x, version: x.version + 1, events: x.events.map((e) => (e.id === id ? event : e)) }));
+      return event;
+    },
+    deleteEvent: async (id: string) => {
+      const d = await load();
+      if (!d.events.some((e) => e.id === id)) throw new ApiError("not_found");
+      await change((x) => ({ ...x, version: x.version + 1, events: x.events.filter((e) => e.id !== id) }));
+    },
+    listBadges: async (): Promise<BadgeList> => {
+      const d = await load();
+      return { version: d.version, badges: resolveBadges(d.badges ?? []) };
+    },
+    saveBadges: async (list: Badge[]): Promise<BadgeList> => {
+      // Logos stay on this phone in local mode, so only the rest of each badge is checked.
+      const result = validateBadges(list.map(({ logo: _logo, ...b }) => b));
+      if (!result.ok) throw new ApiError("invalid", result.errors);
+      const logos = new Map(list.map((b) => [b.areaId, b.logo]));
+      const badges = result.badges.map((b) => (logos.get(b.areaId) ? { ...b, logo: logos.get(b.areaId) as string } : b));
+      const d = await change((x) => ({ ...x, version: x.version + 1, badges }));
+      return { version: d.version, badges };
     },
     // In local mode photos stay on this phone, so "uploading" keeps the phone address.
     uploadPhoto: async (uri: string) => uri,

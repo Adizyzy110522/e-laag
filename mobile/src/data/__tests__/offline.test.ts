@@ -1,5 +1,6 @@
 import { saveAllPhotos } from "../offline";
 import { places as samples, type Place } from "../mock";
+import type { Event } from "../../../../shared/events";
 
 const place = (id: string, images: string[]): Place => ({ ...samples[0], id, images });
 
@@ -29,4 +30,47 @@ it("counts a photo that fails and keeps going", async () => {
     () => {},
   );
   expect(result).toEqual({ saved: 2, failed: 2 });
+});
+
+it("saves event photos and activity photos too, each once", async () => {
+  const fiesta: Event = {
+    id: "f",
+    areaId: "bato",
+    title: "Fiesta",
+    images: ["2", "e1"],
+    start: "2026-12-08",
+    end: "2026-12-21",
+    details: "",
+    activities: [
+      { title: "A", date: "2026-12-12", time: "08:00", venue: "Plaza", image: "a1" },
+      { title: "B", date: "2026-12-12", time: "09:00", venue: "Plaza" },
+      { title: "C", date: "2026-12-13", time: "09:00", venue: "Plaza", image: "e1" },
+    ],
+    partnerPlaceIds: [],
+    sponsors: [],
+  };
+  const seen: string[] = [];
+  const result = await saveAllPhotos(
+    [place("a", ["1", "2"])],
+    async (url) => {
+      seen.push(url);
+      return true;
+    },
+    () => {},
+    [fiesta],
+  );
+  expect(seen).toEqual(["1", "2", "e1", "a1"]);
+  expect(result).toEqual({ saved: 4, failed: 0 });
+});
+
+it("saves the town logos too, each once", async () => {
+  const urls: string[] = [];
+  await saveAllPhotos(
+    [place("x", ["p1"])],
+    async (u) => (urls.push(u), true),
+    () => {},
+    [],
+    ["l1", "p1", "l2"],
+  );
+  expect(urls).toEqual(["p1", "l1", "l2"]);
 });

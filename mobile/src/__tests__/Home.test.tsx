@@ -207,10 +207,10 @@ test("back from the list: the list fades, the bar settles, then the carousel com
   expect(carouselShowing()).toBe(true);
 });
 
-test("Show Areas: the carousel leaves as the bar lifts, then the cards rise", async () => {
+test("Show Areas: the carousel leaves, then the cards rise", async () => {
   await home();
   await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
-  await settle(100); // bar lifting and carousel leaving together
+  await settle(100); // carousel leaving
   expect(carouselShowing()).toBe(false);
   await settle(500); // t=600: carousel still on its way out
   expect(opacityOf("area-matalom")).toBe(0);
@@ -229,16 +229,91 @@ test("closing the areas: the cards go, then the carousel enters as the bar settl
   expect(carouselShowing()).toBe(true);
 });
 
+// ---- the layout: search at the top, the banner in the middle, the carousel low ----
+const { StyleSheet: SS } = require("react-native");
+const styleOf = (id: string) => SS.flatten(screen.getByTestId(id, { includeHiddenElements: true }).props.style);
+const shiftOf = (id: string) =>
+  ((styleOf(id).transform ?? []) as Record<string, number>[]).reduce((sum, t) => sum + (t.translateY ?? 0), 0);
+
+test("search at the top, then the banner, then the carousel, with even space between", async () => {
+  await home();
+  const barBottom = styleOf("home-search").top + 50;
+  const bannerTop = styleOf("events-wrap").top;
+  const bannerBottom = bannerTop + styleOf("events-card-wrap").height; // its label and the card
+  const carouselLabelTop = styleOf("carousel-label").top;
+  expect(barBottom).toBeLessThan(bannerTop);
+  expect(bannerBottom).toBeLessThan(carouselLabelTop);
+  const above = bannerTop - barBottom;
+  const below = carouselLabelTop - bannerBottom;
+  expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
+  expect(above).toBeGreaterThanOrEqual(32);
+});
+
+test("the badges follow what the owner saved in Dev: order, hidden towns and logos", async () => {
+  const logo = "https://api.test/v1/photos/1700000000000-abcdefgh.png";
+  const badges = [
+    { areaId: "hilongos", shown: true, logo },
+    { areaId: "matalom", shown: false },
+    { areaId: "bato", shown: true },
+  ];
+  await render(withPlaces(places, <Home />, [], badges));
+  await settle();
+  const ids = screen.getAllByTestId(/^badge-(matalom|bato|hilongos)$/).map((n) => n.props.testID);
+  expect(ids).toEqual(["badge-hilongos", "badge-bato"]);
+  expect(JSON.stringify(screen.getByTestId("badge-logo-hilongos").props.source)).toContain(logo);
+});
+
+test("everything lines up on one side margin", async () => {
+  await home();
+  expect(styleOf("badges-wrap").left).toBe(20);
+  expect(styleOf("icons-wrap").right).toBe(20);
+  expect(styleOf("home-search").paddingHorizontal).toBe(20);
+  expect(styleOf("events-wrap")).toMatchObject({ left: 20, right: 20 });
+  expect(styleOf("carousel-label").left).toBe(20);
+});
+
+test("small labels say what each section is", async () => {
+  await home();
+  expect(screen.getByText("What's on")).toBeTruthy();
+  expect(screen.getByText("Places to see")).toBeTruthy();
+});
+
+test("the greeting and bar sit a little lower than the icons row, with room to breathe", async () => {
+  await home();
+  // no safe-area inset in tests: icons row at 16 (28 tall), then 44 of space, the greeting
+  // (46), 20 more, and the bar
+  expect(styleOf("home-search").top).toBe(16 + 28 + 44 + 46 + 20);
+});
+
+test("Show Areas leaves the search bar where it is, and the cards rise below it", async () => {
+  await home();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle();
+  expect(shiftOf("home-search")).toBe(0);
+  expect(styleOf("areas-panel").top).toBeGreaterThanOrEqual(styleOf("home-search").top + 50);
+});
+
+test("one badge per town in the top-left corner, out of the way while searching", async () => {
+  await home();
+  for (const a of ["matalom", "bato", "hilongos"]) expect(screen.getByTestId(`badge-${a}`)).toBeTruthy();
+  expect(screen.getByTestId("badges-wrap").props.importantForAccessibility).toBe("auto");
+  await type("r");
+  await settle();
+  expect(screen.getByTestId("badges-wrap", { includeHiddenElements: true }).props.importantForAccessibility).toBe(
+    "no-hide-descendants",
+  );
+});
+
 // ---- events card (above the greeting) ----
 // includes the hidden card too (it's hidden from screen readers while Areas or search is up)
 const eventsCard = () => screen.getByTestId("events-card", { includeHiddenElements: true });
 
-test("after the intro the events card shows and opens its place or area", async () => {
+test("after the intro the events card shows, and opens All events with that event first", async () => {
   await home();
   expect(eventsCard().props.pointerEvents).toBe("auto");
   await act(async () => fireEvent.press(eventsCard()));
   await settle();
-  expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/(place|area)\//));
+  expect(mockPush).toHaveBeenCalledWith("/events?first=bato-fiesta");
 });
 
 test("card stops taking taps when Areas opens, and comes back when it closes", async () => {
@@ -249,6 +324,19 @@ test("card stops taking taps when Areas opens, and comes back when it closes", a
   await back();
   await settle();
   expect(eventsCard().props.pointerEvents).toBe("auto");
+});
+
+test("closing the areas: the banner waits for the cards to go, then enters with the carousel", async () => {
+  await home();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle();
+  await act(async () => fireEvent.press(screen.getByLabelText("Close areas")));
+  await settle(500); // cards still going: neither is back yet
+  expect(eventsCard().props.pointerEvents).toBe("none");
+  expect(carouselShowing()).toBe(false);
+  await settle(300); // t=800: cards gone → banner and carousel enter together
+  expect(eventsCard().props.pointerEvents).toBe("auto");
+  expect(carouselShowing()).toBe(true);
 });
 
 test("card stops taking taps when typing, and comes back on back", async () => {
@@ -272,6 +360,32 @@ test("refocus recomputes today's events", async () => {
   await refocus();
   await settle();
   expect(eventsCard()).toBeTruthy();
+});
+
+test("with nothing on today, the card shows an event coming up and opens it", async () => {
+  const d = new Date();
+  const iso = (n: number) => {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  };
+  const soon = {
+    id: "bato-sinulog",
+    areaId: "bato",
+    title: "Bato Sinulog",
+    images: [],
+    start: iso(10),
+    end: iso(12),
+    details: "",
+    activities: [],
+    partnerPlaceIds: [],
+    sponsors: [],
+  };
+  await render(withPlaces(places, <Home />, [soon]));
+  await settle();
+  expect(screen.getByText(/^Coming up · /)).toBeTruthy();
+  await act(async () => fireEvent.press(eventsCard()));
+  await settle();
+  expect(mockPush).toHaveBeenCalledWith("/events?first=bato-sinulog");
 });
 
 test("the card's holder lets touches through to the search list below", async () => {

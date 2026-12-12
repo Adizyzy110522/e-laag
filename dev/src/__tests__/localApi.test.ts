@@ -1,5 +1,6 @@
 import { ApiError } from "../api";
 import { createLocalApi, type KV } from "../localApi";
+import { validateEvent } from "../../../shared/events";
 
 // A stand-in for the phone's key-value store.
 function memoryKV(): KV & { data: Map<string, string> } {
@@ -100,5 +101,99 @@ describe("local data store", () => {
     await api.setInquiryDone(list[0].id, true);
     const again = await createLocalApi(kv).listInquiries();
     expect(again.find((i) => i.id === list[0].id)?.done).toBe(true);
+  });
+});
+
+describe("local events", () => {
+  const ev = {
+    areaId: "bato",
+    title: "Test Fiesta",
+    images: [],
+    start: "2026-12-20",
+    end: "2026-12-21",
+    details: "",
+    activities: [],
+    partnerPlaceIds: [],
+    sponsors: [],
+  };
+
+  it("starts with the 3 sample events, each valid", async () => {
+    const { version, events } = await createLocalApi(memoryKV()).listEvents();
+    expect(version).toBe(1);
+    expect(events.map((e) => e.areaId).sort()).toEqual(["bato", "hilongos", "matalom"]);
+    for (const e of events) {
+      const { id: _id, ...rest } = e;
+      expect(validateEvent(rest)).toEqual({ ok: true, event: rest });
+      expect(e.partnerPlaceIds).toHaveLength(1);
+    }
+  });
+
+  it("sample partners are real sample places", async () => {
+    const api = createLocalApi(memoryKV());
+    const ids = new Set((await api.listPlaces()).places.map((p) => p.id));
+    for (const e of (await api.listEvents()).events) expect(ids.has(e.partnerPlaceIds[0])).toBe(true);
+  });
+
+  it("creates, updates and deletes an event, bumping the shared version each time", async () => {
+    const kv = memoryKV();
+    const api = createLocalApi(kv);
+    const made = await api.createEvent(ev);
+    expect(made.id).toMatch(/^bato-test-fiesta-[0-9a-z]{4}$/);
+    const renamed = await api.updateEvent(made.id, { ...ev, title: "Renamed" });
+    expect(renamed).toEqual({ ...ev, id: made.id, title: "Renamed" });
+    expect((await api.listPlaces()).version).toBe(3);
+    await api.deleteEvent(made.id);
+    const after = await createLocalApi(kv).listEvents();
+    expect(after.version).toBe(4);
+    expect(after.events.some((e) => e.id === made.id)).toBe(false);
+  });
+
+  it("an unknown event is not_found, and an invalid one has field errors", async () => {
+    const api = createLocalApi(memoryKV());
+    await expect(api.updateEvent("nope", ev)).rejects.toEqual(new ApiError("not_found"));
+    await expect(api.deleteEvent("nope")).rejects.toEqual(new ApiError("not_found"));
+    const err = await api.createEvent({ ...ev, title: "" }).catch((e) => e);
+    expect(err.kind).toBe("invalid");
+    expect(err.fieldErrors.title).toBeTruthy();
+  });
+
+  it("a phone that saved data before events existed gets the sample events", async () => {
+    const kv = memoryKV();
+    await createLocalApi(kv).listPlaces();
+    const raw = JSON.parse(kv.data.get("elaag-dev-local-data")!);
+    delete raw.events;
+    kv.data.set("elaag-dev-local-data", JSON.stringify(raw));
+    expect((await createLocalApi(kv).listEvents()).events).toHaveLength(3);
+  });
+});
+
+describe("local badges", () => {
+  it("starts with every town shown, in the usual order", async () => {
+    const api = createLocalApi(memoryKV());
+    const { badges } = await api.listBadges();
+    expect(badges).toEqual([
+      { areaId: "matalom", shown: true },
+      { areaId: "bato", shown: true },
+      { areaId: "hilongos", shown: true },
+    ]);
+  });
+
+  it("saves the list on the phone and bumps the version", async () => {
+    const kv = memoryKV();
+    const api = createLocalApi(kv);
+    const { version } = await api.listBadges();
+    const badges = [
+      { areaId: "bato", shown: false, logo: "file:///photos/logo.png" },
+      { areaId: "hilongos", shown: true },
+      { areaId: "matalom", shown: true },
+    ];
+    await expect(api.saveBadges(badges)).resolves.toEqual({ version: version + 1, badges });
+    // A fresh start reads the same list back from the phone.
+    await expect(createLocalApi(kv).listBadges()).resolves.toEqual({ version: version + 1, badges });
+  });
+
+  it("refuses a list missing a town", async () => {
+    const api = createLocalApi(memoryKV());
+    await expect(api.saveBadges([{ areaId: "bato", shown: true }])).rejects.toMatchObject({ kind: "invalid" });
   });
 });

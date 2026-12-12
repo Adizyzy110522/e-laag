@@ -19,13 +19,15 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { Card, SearchField } from "../src/components/ui";
-import { areas, events } from "../src/data/mock";
+import { areas } from "../src/data/mock";
 import { usePlaces } from "../src/data/places";
-import { eventHref, eventsToday } from "../src/data/events";
+import { dateKey, homeEvents } from "../src/data/events";
 import { Carousel, CAROUSEL, carouselItems } from "../src/components/home/Carousel";
 import { AreasHandle } from "../src/components/home/AreasHandle";
 import { SearchIndex } from "../src/components/home/SearchIndex";
 import { EventsCard, EVENTS } from "../src/components/home/EventsCard";
+import { Badges } from "../src/components/home/Badges";
+import { badgeAreas } from "../src/data/badges";
 
 // Later these come from the admin panel. Add as many as you like.
 const phrases = [
@@ -44,7 +46,8 @@ const pickOther = (cur: string) => {
 const background: ImageSource | null = null;
 
 const GREET_H = 46; // greeting line height
-const PAD = 32; // side padding for the search bar and results
+const PAD = 20; // one side margin for everything on Home: badges, icons, search, banner, results
+const GAP = 32; // the least space above and below the events banner
 const inOut = Easing.bezier(0.65, 0, 0.35, 1); // "easy ease": slow start, slow end
 const useVal = (v: number) => useRef(new Animated.Value(v)).current;
 
@@ -94,9 +97,14 @@ export default function Home() {
     setModeState(m);
   }, []);
   const [introSettled, setIntroSettled] = useState(false); // the search bar's own intro is done
-  // Events on today. Worked out again whenever Home is shown, so a new day is picked up.
-  const [today, setToday] = useState(() => eventsToday(events, new Date()));
-  const { places } = usePlaces();
+  const { places, events, badges } = usePlaces();
+  // The town badges as the owner set them in Dev: order, hidden ones left out, logos.
+  const badgeRow = useMemo(() => badgeAreas(areas, badges), [badges]);
+  // Events on today, or (when nothing is on) the ones coming up in the next 30 days. The day is
+  // looked at again whenever Home is shown, so a new day is picked up; fresh events from the
+  // backend are picked up straight away.
+  const [day, setDay] = useState(() => dateKey(new Date()));
+  const today = useMemo(() => homeEvents(events, new Date()), [events, day]);
   // One photo per place, shuffled once when Home opens. It stays put even if fresh places
   // arrive meanwhile, so the carousel never jumps mid-drift; they show next time Home opens.
   const [carouselOrder] = useState(() => carouselItems(places));
@@ -104,6 +112,7 @@ export default function Home() {
   const searchAnim = useRef<Animated.CompositeAnimation | null>(null);
 
   const gFade = useVal(0); // greeting fades in (launch only)
+  const placesLabel = useVal(0); // the "Places to see" label, in and out with the carousel
   const mid = useVal(1); // 1 = greeting at screen middle, 0 = resting place (launch only)
   const grow = useVal(0); // search border grows from the middle (launch only)
   const inner = useVal(0); // search icon + text, after the border has finished
@@ -111,7 +120,6 @@ export default function Home() {
   const appear = useVal(1); // plain fade-in used when coming back to Home
   const exit = useVal(0); // out animation, 0 → 1
   const open = useVal(0); // areas panel
-  const liftV = useVal(0); // lifts the greeting + search bar while the areas panel is open
   const fade = useVal(1); // phrase swap fade
   const top = useVal(0); // 0 = greeting + search at rest, 1 = moved up to the top (results mode)
   const res = useVal(0); // results grid fade in
@@ -158,11 +166,11 @@ export default function Home() {
     setCarouselOn(true);
   }, []);
 
-  // the area cards close and fade down; the bar drops back from its lifted spot
+  // the area cards close and fade down (the bar stays put: it already sits at the top)
   const closePanel = useCallback(() => {
     setIsOpen(false);
-    return [to(open, 0, 650, 0, motion.ease), to(liftV, 0, 750)];
-  }, [setIsOpen, to, open, liftV]);
+    return [to(open, 0, 650, 0, motion.ease)];
+  }, [setIsOpen, to, open]);
 
   // idle → list: the bar glides to the top, then the carousel leaves, then the index fades in
   const toList = useCallback(() => {
@@ -190,21 +198,18 @@ export default function Home() {
     run([...closePanel(), to(top, 1, 750), to(idx, 0, 250), to(res, 1, 450, 200, Easing.out(Easing.cubic))]);
   }, [setMode, run, closePanel, to, top, idx, res]);
 
-  // Areas: open = the carousel leaves as the bar lifts, then the cards rise;
-  // close = the cards go, then the carousel enters as the bar settles.
+  // Areas: open = the carousel and banner leave, then the cards rise below the bar;
+  // close = the cards go, then the carousel and banner come back. The greeting and bar stay
+  // put throughout: they already sit at the top.
   const toggle = useCallback(() => {
     if (!isOpenRef.current) {
       setIsOpen(true);
-      run([to(liftV, 1, 650, 0, motion.ease)]);
       carouselAwayThen(() => run([to(open, 1, 650, 0, motion.ease)]));
     } else {
       setIsOpen(false);
-      run([to(open, 0, 650, 0, motion.ease)], () => {
-        run([to(liftV, 0, 650, 0, motion.ease)]);
-        carouselBack();
-      });
+      run([to(open, 0, 650, 0, motion.ease)], carouselBack);
     }
-  }, [setIsOpen, run, to, liftV, open, carouselAwayThen, carouselBack]);
+  }, [setIsOpen, run, to, open, carouselAwayThen, carouselBack]);
 
   // grid → list (back): one step back, the text is kept
   const gridToList = useCallback(() => {
@@ -227,7 +232,7 @@ export default function Home() {
 
       leaving.current = false;
       setIntroSettled(false);
-      setToday(eventsToday(events, new Date()));
+      setDay(dateKey(new Date()));
       exit.setValue(0);
       fade.setValue(1);
       setPhrase(pickOther);
@@ -244,7 +249,6 @@ export default function Home() {
         setMode("idle");
         carouselBack();
         open.setValue(0);
-        liftV.setValue(0);
         top.setValue(0);
         res.setValue(0);
         idx.setValue(0);
@@ -342,7 +346,7 @@ export default function Home() {
 
       // back in the app after a while (maybe a new day): check which events are on today
       const app = AppState.addEventListener("change", (s) => {
-        if (s === "active") setToday(eventsToday(events, new Date()));
+        if (s === "active") setDay(dateKey(new Date()));
       });
 
       // keyboard closed with nothing typed: back to idle
@@ -367,7 +371,6 @@ export default function Home() {
       appear,
       exit,
       open,
-      liftV,
       fade,
       top,
       res,
@@ -420,7 +423,8 @@ export default function Home() {
   }, [q, places]);
 
   // ---- positions ----
-  const greetTop = height * 0.34;
+  // the greeting and search bar sit near the top, with some room under the badges and icons row
+  const greetTop = insets.top + 16 + 28 + 44;
   const dy = height * 0.5 - (greetTop + GREET_H / 2); // resting place → screen middle
   const greetDy = insets.top + 29 - (greetTop + GREET_H / 2); // resting place → top row
   const searchDy = insets.top + 68 - (greetTop + GREET_H + 20); // resting place → under the greeting at the top
@@ -430,10 +434,6 @@ export default function Home() {
   const exitUp = exit.interpolate({
     inputRange: [0, 1],
     outputRange: [0, -28],
-  });
-  const lift = liftV.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -height * 0.23],
   });
   const midY = mid.interpolate({ inputRange: [0, 1], outputRange: [0, dy] });
   const greetUp = top.interpolate({
@@ -479,20 +479,37 @@ export default function Home() {
   const showGrid = useLinger(mode === "grid", 300);
   const showList = useLinger(mode === "list", 350);
   const carouselVisible = introSettled && carouselOn;
+  // the carousel's label fades in alongside it, and leaves as quickly as the banner does
+  useEffect(() => {
+    const a = Animated.timing(placesLabel, {
+      toValue: carouselVisible ? 1 : 0,
+      duration: carouselVisible ? EVENTS.inMs : EVENTS.outMs,
+      easing: motion.ease,
+      useNativeDriver: true,
+    });
+    a.start();
+    return () => a.stop();
+  }, [carouselVisible, placesLabel]);
   useEffect(() => {
     if (carouselVisible) carouselGone.current = false; // on screen (or entering) again
   }, [carouselVisible]);
-  // carousel sits centred in the gap between the search bar and the areas handle
   const barBottom = greetTop + GREET_H + 20 + 50;
   const handleTop = height - insets.bottom - 28 - 56;
-  // events card: under the top icons, above the greeting; left out if the screen is too short
-  const eventsTop = insets.top + 16 + 28 + 20;
-  const eventsH = Math.min(EVENTS.cardH, greetTop - 24 - eventsTop);
+  // the carousel sits low, just above the areas handle, with its label on top
+  const labelH = EVENTS.headingH;
+  const carouselTop = Math.max(barBottom + GAP + labelH, handleTop - 24 - CAROUSEL.cardH);
+  const carouselLabelTop = carouselTop - labelH;
+  // the events banner (its label and card) is centred between the search bar and the carousel's
+  // label; it grows into the room it has (up to its tallest) and keeps at least GAP above and
+  // below. On a short screen it's left out
+  const room = carouselLabelTop - barBottom;
+  const eventsH = Math.min(EVENTS.cardH, room - 2 * GAP - labelH);
+  const eventsTop = barBottom + (room - labelH - eventsH) / 2;
   const showEvents = today.length > 0 && eventsH >= EVENTS.minH;
-  // it shows only while Home is at rest, and follows the carousel in
-  const eventsVisible = introSettled && mode === "idle" && !isOpen;
+  // it shows only while Home is at rest, and enters and leaves on the carousel's own cue
+  // (after the intro, after the area cards go, after search closes)
+  const eventsVisible = carouselVisible && mode === "idle" && !isOpen;
   const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
-  const carouselTop = Math.max(barBottom + 24, barBottom + (handleTop - barBottom - CAROUSEL.cardH) / 2);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
@@ -617,7 +634,7 @@ export default function Home() {
         style={{
           position: "absolute",
           top: insets.top + 16,
-          left: 24,
+          left: PAD,
           opacity: backOpacity,
         }}
       >
@@ -626,11 +643,29 @@ export default function Home() {
         </Pressable>
       </Animated.View>
 
+      {/* The towns E-Laag covers, as badges in the top-left corner (display only). They fade in
+          with the icons, and step aside while searching, when the back arrow takes this corner. */}
       <Animated.View
+        testID="badges-wrap"
+        pointerEvents="none"
+        importantForAccessibility={searching ? "no-hide-descendants" : "auto"}
+        accessibilityElementsHidden={searching}
         style={{
           position: "absolute",
           top: insets.top + 16,
-          right: 24,
+          left: PAD,
+          opacity: Animated.multiply(ctlOpacity, idleOnly),
+        }}
+      >
+        <Badges areas={badgeRow} />
+      </Animated.View>
+
+      <Animated.View
+        testID="icons-wrap"
+        style={{
+          position: "absolute",
+          top: insets.top + 16,
+          right: PAD,
           opacity: ctlOpacity,
           flexDirection: "row",
           alignItems: "center",
@@ -659,7 +694,7 @@ export default function Home() {
         </Pressable>
       </Animated.View>
 
-      {/* Events on today: a fixed card that slideshows through them */}
+      {/* Events on today (or coming up): a banner that slideshows through them */}
       {showEvents && (
         <View
           testID="events-wrap"
@@ -670,10 +705,11 @@ export default function Home() {
             events={today}
             areaName={areaName}
             visible={eventsVisible}
-            delayMs={CAROUSEL.entryMs}
             height={eventsH}
+            heading="What's on"
             opacity={shown}
-            onPick={(e) => leave(() => router.push(eventHref(e)))}
+            // opens All events, with the event the banner was showing at the top
+            onPick={(e) => leave(() => router.push(`/events?first=${encodeURIComponent(e.id)}`))}
           />
         </View>
       )}
@@ -691,7 +727,6 @@ export default function Home() {
           opacity: greetOpacity,
           transform: [
             { translateY: midY },
-            { translateY: lift },
             { translateY: exitUp },
             { translateY: greetUp },
             { scale: greetScale },
@@ -714,6 +749,7 @@ export default function Home() {
 
       {/* Search: border grows first, then the icon and text fade in */}
       <Animated.View
+        testID="home-search"
         style={{
           position: "absolute",
           top: greetTop + GREET_H + 20,
@@ -721,7 +757,6 @@ export default function Home() {
           right: 0,
           paddingHorizontal: PAD,
           transform: [
-            { translateY: lift },
             { translateY: exitUp },
             { translateY: searchUp },
           ],
@@ -746,7 +781,25 @@ export default function Home() {
       </Animated.View>
 
       {/* Place photo carousel: enters after the search bar settles, leaves for areas or search */}
-      <View style={{ position: "absolute", top: carouselTop, left: 0, right: 0 }}>
+      {/* A small label over the carousel, so the page reads as sections */}
+      <Animated.Text
+        testID="carousel-label"
+        pointerEvents="none"
+        numberOfLines={1}
+        style={[
+          type.label,
+          {
+            position: "absolute",
+            top: carouselLabelTop,
+            left: PAD,
+            color: t.textSecondary,
+            opacity: Animated.multiply(placesLabel, shown),
+          },
+        ]}
+      >
+        Places to see
+      </Animated.Text>
+      <View testID="carousel-wrap" style={{ position: "absolute", top: carouselTop, left: 0, right: 0 }}>
         <Carousel
           items={carouselOrder}
           visible={carouselVisible}
@@ -758,12 +811,13 @@ export default function Home() {
 
       {/* Area cards (square corners): rise in, and drift up and out when leaving */}
       <View
+        testID="areas-panel"
         pointerEvents={isOpen ? "auto" : "none"}
         style={{
           position: "absolute",
-          top: height * 0.3,
-          left: 24,
-          right: 24,
+          top: barBottom + 24, // just below the search bar, which stays at the top
+          left: PAD,
+          right: PAD,
           gap: 16,
         }}
       >

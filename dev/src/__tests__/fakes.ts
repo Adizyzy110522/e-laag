@@ -8,7 +8,13 @@ export const fakeApi = {
   createPlace: jest.fn(),
   updatePlace: jest.fn(),
   deletePlace: jest.fn(),
+  listEvents: jest.fn(),
+  createEvent: jest.fn(),
+  updateEvent: jest.fn(),
+  deleteEvent: jest.fn(),
   listInquiries: jest.fn(),
   setInquiryDone: jest.fn(),
   uploadPhoto: jest.fn(),
+  listBadges: jest.fn(),
+  saveBadges: jest.fn(),
 };

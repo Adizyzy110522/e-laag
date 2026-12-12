@@ -1,5 +1,5 @@
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import { shrinkPhoto, uploadAll } from "../upload";
+import { shrinkLogo, shrinkPhoto, uploadAll } from "../upload";
 
 describe("uploadAll", () => {
   it("uploads only the photos still on the phone, in order, with progress", async () => {
@@ -61,5 +61,17 @@ describe("shrinkPhoto", () => {
     await shrinkPhoto("file:///c.jpg");
     expect(manip().resize).not.toHaveBeenCalled();
     expect(manip().save).toHaveBeenCalledWith({ compress: 0.8, format: SaveFormat.JPEG });
+  });
+});
+
+describe("shrinkLogo", () => {
+  const manip = () => require("expo-image-manipulator").__last as { resize: jest.Mock; save: jest.Mock };
+
+  it("makes a 512 px square PNG, kept in the app's photos folder", async () => {
+    const uri = await shrinkLogo("file:///picked/logo.jpg");
+    expect(ImageManipulator.manipulate).toHaveBeenCalledWith("file:///picked/logo.jpg");
+    expect(manip().resize).toHaveBeenCalledWith({ width: 512, height: 512 });
+    expect(manip().save).toHaveBeenCalledWith({ format: SaveFormat.PNG });
+    expect(uri).toMatch(/^file:\/\/\/docs\/photos\/.+\.png$/);
   });
 });

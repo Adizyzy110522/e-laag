@@ -1,4 +1,5 @@
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { keepPhoto } from "./photos";
 
 // Photos are shrunk before upload: 1600 px on the long side is plenty for a phone screen,
 // and keeps each photo around 300 KB, far inside the free storage.
@@ -16,6 +17,16 @@ export async function shrinkPhoto(uri: string): Promise<string> {
   }
   const saved = await image.saveAsync({ compress: QUALITY, format: SaveFormat.JPEG });
   return saved.uri;
+}
+
+// Badges are small, so a logo is shrunk to a 512 px square (the picker already cropped it
+// square). It's saved as a PNG so a see-through background stays see-through, and kept in the
+// app's own photos folder so it survives until it's uploaded.
+const LOGO_SIZE = 512;
+export async function shrinkLogo(uri: string): Promise<string> {
+  const image = await ImageManipulator.manipulate(uri).resize({ width: LOGO_SIZE, height: LOGO_SIZE }).renderAsync();
+  const saved = await image.saveAsync({ format: SaveFormat.PNG });
+  return keepPhoto(saved.uri, "png");
 }
 
 const isOnline = (uri: string) => uri.startsWith("https://");

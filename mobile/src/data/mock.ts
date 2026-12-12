@@ -1,7 +1,10 @@
 import type { AmenityKey } from "./catalog";
-import { dateKey, type LocalEvent } from "./events";
+import { dateKey } from "./events";
+import type { Event } from "../../../shared/events";
 
-export type Area = { id: string; name: string; image: string };
+// `logo` is the town's municipal logo, shown as its badge on Home. Optional: until a town has
+// one (Dev's Badges will set them), its badge shows a placeholder.
+export type Area = { id: string; name: string; image: string; logo?: string };
 
 export type PlaceType =
   | "Restobar"
@@ -128,47 +131,71 @@ const addDays = (n: number) => {
   return dateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
 };
 
-// Sample events for development. Three are on today, one has ended, one is next week.
-export const events: LocalEvent[] = [
+// Sample events for development, in the shape Dev saves. Three are on today, one has ended,
+// one is next week.
+export const events: Event[] = [
   {
     id: "bato-fiesta",
+    areaId: "bato",
     title: "Bato Town Fiesta",
-    image: img("bato-fiesta", 900, 500),
+    images: [img("bato-fiesta", 900, 500), img("bato-fiesta-2", 900, 500)],
     start: addDays(-4),
     end: addDays(9),
-    areaId: "bato",
+    details: "Two weeks of street dancing, a night market and a fluvial parade for the town's patron saint.",
+    activities: [
+      { title: "Fluvial Parade", date: addDays(0), time: "08:00", endTime: "11:00", venue: "Bato Port", image: img("bato-parade", 900, 500), featured: true },
+      { title: "Night Market", date: addDays(0), time: "18:00", endTime: "02:00", venue: "Town Plaza" },
+      { title: "Street Dancing", date: addDays(1), time: "14:00", venue: "Main Street" },
+    ],
+    partnerPlaceIds: ["bato-2"],
+    sponsors: ["Sample Sponsor A", "Sample Sponsor B"],
   },
   {
     id: "matalom-food-bazaar",
+    areaId: "matalom",
     title: "Food Bazaar by the Sea",
-    image: img("matalom-bazaar", 900, 500),
+    images: [img("matalom-bazaar", 900, 500)],
     start: addDays(-1),
     end: addDays(2),
-    areaId: "matalom",
-    placeId: "matalom-5",
+    details: "Local food stalls and live music by the bay.",
+    activities: [{ title: "Food Stall Crawl", date: addDays(0), time: "16:00", venue: "Bazaar Grounds" }],
+    partnerPlaceIds: ["matalom-5"],
+    sponsors: [],
   },
   {
     id: "hilongos-night-market",
+    areaId: "hilongos",
     title: "Hilongos Night Market",
-    image: img("hilongos-market", 900, 500),
+    images: [img("hilongos-market", 900, 500)],
     start: addDays(0),
     end: addDays(0),
-    areaId: "hilongos",
+    details: "",
+    activities: [],
+    partnerPlaceIds: [],
+    sponsors: [],
   },
   {
     id: "bato-fun-run",
+    areaId: "bato",
     title: "Bato Fun Run",
-    image: img("bato-run", 900, 500),
+    images: [img("bato-run", 900, 500)],
     start: addDays(-20),
     end: addDays(-19),
-    areaId: "bato",
+    details: "",
+    activities: [],
+    partnerPlaceIds: [],
+    sponsors: [],
   },
   {
     id: "matalom-beach-cleanup",
+    areaId: "matalom",
     title: "Matalom Beach Cleanup",
-    image: img("matalom-cleanup", 900, 500),
+    images: [],
     start: addDays(7),
     end: addDays(7),
-    areaId: "matalom",
+    details: "",
+    activities: [],
+    partnerPlaceIds: [],
+    sponsors: [],
   },
 ];

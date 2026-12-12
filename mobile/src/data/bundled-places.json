@@ -1,10 +1,10 @@
 {
-  "version": 27,
+  "version": 32,
   "places": [
     {
       "id": "matalom-1",
       "areaId": "matalom",
-      "name": "Sample Resort DEVVVV",
+      "name": "Sample Resort DEVY",
       "category": "Public Spot",
       "images": [
         "https://picsum.photos/seed/matalom-1-0/900/700",
@@ -28,13 +28,11 @@
         }
       ],
       "openDays": [
-        0,
         1,
         2,
         3,
         4,
-        5,
-        6
+        5
       ],
       "amenities": [
         "wifi",
@@ -44,7 +42,12 @@
         "aircon",
         "wheelchair",
         "cards",
-        "lockers"
+        "pool",
+        "videoke",
+        "rooms",
+        "water",
+        "hall",
+        "camping"
       ],
       "facilities": [
         "Cottages",
@@ -83,13 +86,13 @@
         "facebook": "https://facebook.com/sample"
       },
       "verified": "November 1, 2026",
-      "availabilityNote": "Open daily"
+      "availabilityNote": "Closed on Weekends"
     },
     {
       "id": "bato-1",
       "areaId": "bato",
-      "category": "Resort",
       "name": "Sample Resort 1",
+      "category": "Resort",
       "images": [
         "https://picsum.photos/seed/bato-1-0/900/700",
         "https://picsum.photos/seed/bato-1-1/900/700",
@@ -120,7 +123,6 @@
         5,
         6
       ],
-      "availabilityNote": "Open daily",
       "amenities": [
         "wifi",
         "restrooms",
@@ -164,7 +166,8 @@
         ],
         "facebook": "https://facebook.com/sample"
       },
-      "verified": "November 1, 2026"
+      "verified": "November 1, 2026",
+      "availabilityNote": "Open daily"
     },
     {
       "id": "hilongos-3",

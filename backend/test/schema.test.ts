@@ -11,4 +11,9 @@ describe("schema", () => {
     }>();
     expect(plan.results.map((r) => r.detail).join(" ")).toMatch(/USING (COVERING )?INDEX login_attempts_at/);
   });
+
+  it("has an events table shaped like places", async () => {
+    const cols = await env.DB.prepare("PRAGMA table_info(events)").all<{ name: string }>();
+    expect(cols.results.map((c) => c.name)).toEqual(["id", "area_id", "data", "updated_at"]);
+  });
 });

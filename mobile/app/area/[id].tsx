@@ -1,5 +1,4 @@
 import {
-  ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -14,7 +13,6 @@ import {
   Text,
   useWindowDimensions,
   View,
-  ViewStyle,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -24,75 +22,15 @@ import {
   useRouter,
 } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fonts, motion, type, useTheme } from "../../src/theme/brand";
+import { fonts, type, useTheme } from "../../src/theme/brand";
 import { Card, SearchField } from "../../src/components/ui";
 import { areas } from "../../src/data/mock";
 import { usePlaces } from "../../src/data/places";
+import { areaEventLabel, areaEvents } from "../../src/data/events";
+import { AreaEventCard } from "../../src/components/event/AreaEventCard";
+import { Reveal } from "../../src/components/Reveal";
 
 const inOut = Easing.bezier(0.65, 0, 0.35, 1);
-
-// Fades up when it appears, fades out (drifting slightly up) when the page is left.
-// `index` staggers the exit so cards leave one after another.
-function Reveal({
-  delay = 0,
-  index = 0,
-  exit,
-  children,
-  style,
-}: {
-  delay?: number;
-  index?: number;
-  exit: Animated.Value;
-  children: ReactNode;
-  style?: ViewStyle;
-}) {
-  const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(v, {
-      toValue: 1,
-      duration: motion.base,
-      delay,
-      easing: motion.ease,
-      useNativeDriver: true,
-    }).start();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const s = Math.min(index, 7) * 0.06;
-  const out = exit.interpolate({
-    inputRange: [s, s + 0.5],
-    outputRange: [0, 1],
-    extrapolate: "clamp",
-  });
-  return (
-    <Animated.View
-      style={[
-        style,
-        {
-          opacity: Animated.multiply(
-            v,
-            out.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-          ),
-          transform: [
-            {
-              translateY: v.interpolate({
-                inputRange: [0, 1],
-                outputRange: [24, 0],
-              }),
-            },
-            {
-              translateY: out.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, -16],
-              }),
-            },
-          ],
-        },
-      ]}
-    >
-      {children}
-    </Animated.View>
-  );
-}
 
 export default function AreaScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -108,7 +46,7 @@ export default function AreaScreen() {
   const leaving = useRef(false);
   const firstFocus = useRef(true);
   const area = areas.find((a) => a.id === id);
-  const { places } = usePlaces();
+  const { places, events } = usePlaces();
   const cardW = (width - 48 - 12) / 2;
 
   const list = useMemo(
@@ -119,6 +57,15 @@ export default function AreaScreen() {
           p.name.toLowerCase().includes(q.trim().toLowerCase()),
       ),
     [id, q, places],
+  );
+
+  // The town's events that haven't ended (on now first), above its places; search filters both
+  const eventList = useMemo(
+    () =>
+      areaEvents(events, id, new Date()).filter((e) =>
+        e.title.toLowerCase().includes(q.trim().toLowerCase()),
+      ),
+    [id, q, events],
   );
 
   const runExit = (then: () => void) => {
@@ -136,6 +83,19 @@ export default function AreaScreen() {
     if (leaving.current) return;
     runExit(() => router.push(`/place/${placeId}`));
   };
+
+  // Tapping an event: fade out, then open the event
+  const openEvent = (eventId: string) => {
+    if (leaving.current) return;
+    runExit(() => router.push(`/event/${eventId}`));
+  };
+
+  // A small section heading ("Events", "Places"), shown only when the town has events to list
+  const heading = (text: string, delay: number) => (
+    <Reveal exit={exit} delay={delay}>
+      <Text style={[type.label, { color: t.textSecondary }]}>{text}</Text>
+    </Reveal>
+  );
 
   // Any way of leaving this page (arrow, Android back, swipe) fades out first
   useEffect(
@@ -204,6 +164,28 @@ export default function AreaScreen() {
             <Reveal exit={exit} delay={160}>
               <SearchField value={q} onChangeText={setQ} />
             </Reveal>
+            {eventList.length > 0 && (
+              <>
+                {heading("Events", 220)}
+                <View style={{ gap: 12 }}>
+                  {eventList.map((e, i) => (
+                    <Reveal
+                      key={e.id}
+                      exit={exit}
+                      index={i}
+                      delay={entered ? 0 : 240 + i * 70}
+                    >
+                      <AreaEventCard
+                        event={e}
+                        label={areaEventLabel(e, new Date())}
+                        onPress={() => openEvent(e.id)}
+                      />
+                    </Reveal>
+                  ))}
+                </View>
+                {heading("Places", 260)}
+              </>
+            )}
           </View>
         }
         ListEmptyComponent={

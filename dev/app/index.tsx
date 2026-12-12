@@ -13,7 +13,7 @@ import { radius, spacing, type, useTheme } from "../src/theme";
 
 const tidy = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
-// One of the three big cards at the top of Home.
+// One of the big cards at the top of Home.
 function Card({ testID, icon, title, note, onPress, badge }: { testID: string; icon: string; title: string; note: string; onPress: () => void; badge?: number }) {
   const t = useTheme();
   return (
@@ -50,7 +50,7 @@ function Card({ testID, icon, title, note, onPress, badge }: { testID: string; i
   );
 }
 
-// Home: Municipalities, Add Place and Inquiries, then every place with the ones changed most
+// Home: Municipalities, Add Place, Inquiries, Events and Badges, then every place with the ones changed most
 // recently on top. Reloads whenever it comes back into view, so edits show straight away.
 export default function Home() {
   const t = useTheme();
@@ -117,6 +117,8 @@ export default function Home() {
           onPress={() => router.push("/inquiries")}
           badge={openInquiries}
         />
+        <Card testID="card-events" icon="calendar-star" title="Events" note="Fiestas, bazaars and more" onPress={() => router.push("/events")} />
+        <Card testID="card-badges" icon="shield-star-outline" title="Badges" note="Town logos on E-Laag's Home" onPress={() => router.push("/badges")} />
       </View>
 
       <Text style={[type.label, { color: t.textSecondary, marginBottom: spacing.sm }]}>Recently changed</Text>

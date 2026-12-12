@@ -1,0 +1,47 @@
+[
+  {
+    "id": "bato-sample-fiesta-0001",
+    "areaId": "bato",
+    "title": "Sample Bato Town Fiesta",
+    "images": ["https://picsum.photos/seed/elaag-ev-bato-1/1200/800", "https://picsum.photos/seed/elaag-ev-bato-2/1200/800"],
+    "start": "2026-12-08",
+    "end": "2026-12-21",
+    "details": "Sample text: two weeks of street dancing, a night market and a big fluvial parade to honour the town's patron saint.",
+    "activities": [
+      { "title": "Fluvial Parade", "date": "2026-12-12", "time": "08:00", "endTime": "11:00", "venue": "Bato Port", "image": "https://picsum.photos/seed/elaag-ev-bato-3/1200/800", "featured": true },
+      { "title": "Night Market", "date": "2026-12-12", "time": "18:00", "endTime": "02:00", "venue": "Town Plaza" },
+      { "title": "Street Dancing", "date": "2026-12-13", "time": "14:00", "venue": "Main Street" }
+    ],
+    "partnerPlaceIds": ["bato-2"],
+    "sponsors": ["Sample Sponsor A", "Sample Sponsor B"]
+  },
+  {
+    "id": "matalom-sample-bazaar-0002",
+    "areaId": "matalom",
+    "title": "Sample Matalom Christmas Bazaar",
+    "images": ["https://picsum.photos/seed/elaag-ev-matalom-1/1200/800"],
+    "start": "2026-12-26",
+    "end": "2026-12-28",
+    "details": "Sample text: local food stalls, crafts and live music by the bay.",
+    "activities": [
+      { "title": "Opening Night Concert", "date": "2026-12-26", "time": "19:00", "endTime": "22:00", "venue": "Bayside Stage", "featured": true },
+      { "title": "Food Stall Crawl", "date": "2026-12-27", "time": "16:00", "venue": "Bazaar Grounds" }
+    ],
+    "partnerPlaceIds": ["matalom-5"],
+    "sponsors": ["Sample Sponsor C"]
+  },
+  {
+    "id": "hilongos-sample-festival-0003",
+    "areaId": "hilongos",
+    "title": "Sample Hilongos Harvest Festival",
+    "images": ["https://picsum.photos/seed/elaag-ev-hilongos-1/1200/800"],
+    "start": "2026-11-20",
+    "end": "2026-11-22",
+    "details": "Sample text: a thanksgiving for the harvest with a farmers' market and a cooking contest.",
+    "activities": [
+      { "title": "Farmers' Market", "date": "2026-11-20", "time": "06:00", "endTime": "12:00", "venue": "Public Market", "featured": true }
+    ],
+    "partnerPlaceIds": ["hilongos-4"],
+    "sponsors": ["Sample Sponsor D"]
+  }
+]
