@@ -77,3 +77,13 @@ it("new photos start again from their cover", async () => {
 it("the zoom is gentle: each photo pushes in only 4% over its whole time on screen", () => {
   expect(KEN_BURNS.zoom).toBe(1.04);
 });
+
+it("with looping off, it stops on the last photo instead of going back to the cover", async () => {
+  await render(<KenBurns images={["https://p/1", "https://p/2", "https://p/3"]} photoMs={PHOTO_MS} active loop={false} />);
+  await advance(PHOTO_MS + KEN_BURNS.fadeMs);
+  await advance(PHOTO_MS + KEN_BURNS.fadeMs);
+  expect(photo("kb-photo-base")).toContain("https://p/3");
+  await advance((PHOTO_MS + KEN_BURNS.fadeMs) * 3);
+  expect(photo("kb-photo-base")).toContain("https://p/3");
+  expect(screen.queryByTestId("kb-next")).toBeNull();
+});

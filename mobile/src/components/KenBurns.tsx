@@ -25,6 +25,7 @@ export function KenBurns({
   images,
   photoMs,
   active,
+  loop = true,
   icon,
   category,
   style,
@@ -34,6 +35,8 @@ export function KenBurns({
   /** How long each photo shows before the next starts fading in. */
   photoMs: number;
   active: boolean;
+  /** Off: stop on the last photo rather than going back to the cover (the Home banner). */
+  loop?: boolean;
   icon?: string;
   category?: string;
   style?: StyleProp<ViewStyle>;
@@ -89,6 +92,7 @@ export function KenBurns({
       zoom(base);
     }
     if (count < 2) return;
+    if (!loop && baseIndex >= count - 1) return; // the last photo stays
     const arriving = other(base);
     let fade: Animated.CompositeAnimation | null = null;
     const id = setTimeout(() => {
@@ -112,7 +116,7 @@ export function KenBurns({
     };
     // `zoom` only reads refs and props that are in the list
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, count, base, baseIndex, photoMs, listKey]);
+  }, [active, count, base, baseIndex, photoMs, listKey, loop]);
 
   // A half-done fade that got stopped (hidden, or new photos) is dropped.
   useEffect(() => {
