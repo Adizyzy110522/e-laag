@@ -1,0 +1,16 @@
+{
+  "name": "@elaag/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "places.ts",
+  "scripts": {
+    "test": "node scripts/run-vitest.mjs run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p __tests__"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.0"
+  }
+}

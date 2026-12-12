@@ -1,0 +1,7 @@
+// Tests may read files from disk, so only they get Node's types; shared code stays free of them.
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["./**/*.ts", "../*.ts"],
+  "exclude": []
+}
