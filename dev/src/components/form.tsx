@@ -127,18 +127,38 @@ function RowInput({ value, onChangeText, placeholder, testID }: { value: string;
   );
 }
 
-function SmallButton({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
+function SmallButton({ label, onPress, testID, disabled }: { label: string; onPress: () => void; testID: string; disabled?: boolean }) {
   const t = useTheme();
   return (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} hitSlop={8} style={{ paddingHorizontal: spacing.sm, paddingVertical: spacing.sm }}>
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={8}
+      style={{ paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, opacity: disabled ? 0.45 : 1 }}
+    >
       <Text style={[type.caption, { color: t.accentOnSurface }]}>{label}</Text>
     </Pressable>
   );
 }
 
 // An editable list of single lines (facilities, policies, phones).
-// testIDs: `${id}-add`, `${id}-${i}`, `${id}-remove-${i}`.
-export function ListEditor({ id, items, onChange, placeholder }: { id: string; items: string[]; onChange: (v: string[]) => void; placeholder: string }) {
+// testIDs: `${id}-add`, `${id}-${i}`, `${id}-remove-${i}`. With `max`, "+ Add" switches off at that many.
+export function ListEditor({
+  id,
+  items,
+  onChange,
+  placeholder,
+  max,
+}: {
+  id: string;
+  items: string[];
+  onChange: (v: string[]) => void;
+  placeholder: string;
+  max?: number;
+}) {
   return (
     <View>
       {items.map((item, i) => (
@@ -147,7 +167,7 @@ export function ListEditor({ id, items, onChange, placeholder }: { id: string; i
           <SmallButton testID={`${id}-remove-${i}`} label="Remove" onPress={() => onChange(items.filter((_, j) => j !== i))} />
         </View>
       ))}
-      <SmallButton testID={`${id}-add`} label="+ Add" onPress={() => onChange([...items, ""])} />
+      <SmallButton testID={`${id}-add`} label="+ Add" disabled={max !== undefined && items.length >= max} onPress={() => onChange([...items, ""])} />
     </View>
   );
 }

@@ -15,10 +15,11 @@ describe("Home", () => {
     fakeApi.listInquiries.mockResolvedValue(sampleInquiries);
   });
 
-  it("shows the three cards, with the number of open inquiries", async () => {
+  it("shows the cards, with the number of open inquiries", async () => {
     await renderApp(<Home />);
     expect(await screen.findByTestId("card-areas")).toBeTruthy();
     expect(screen.getByTestId("card-add")).toBeTruthy();
+    expect(screen.getByText("Events")).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId("inquiry-count")).toHaveTextContent("4"));
   });
 
@@ -30,6 +31,8 @@ describe("Home", () => {
     expect(router.push).toHaveBeenLastCalledWith("/place/new");
     await fireEvent.press(screen.getByTestId("card-inquiries"));
     expect(router.push).toHaveBeenLastCalledWith("/inquiries");
+    await fireEvent.press(screen.getByTestId("card-events"));
+    expect(router.push).toHaveBeenLastCalledWith("/events");
   });
 
   it("lists places with the most recently changed first; tapping one opens it", async () => {

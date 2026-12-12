@@ -1,6 +1,20 @@
 import { places as samples } from "../../data/mock";
 import { API_URL } from "../api";
-import { cleanPlaceList, fetchPlaces, fetchVersion, isPlaceList } from "../places";
+import { cleanEventList, cleanPlaceList, fetchContent, fetchVersion, isPlaceList } from "../places";
+import type { Event } from "../../../../shared/events";
+
+const fiesta: Event = {
+  id: "bato-fiesta",
+  areaId: "bato",
+  title: "Bato Fiesta",
+  images: [],
+  start: "2026-12-08",
+  end: "2026-12-21",
+  details: "",
+  activities: [{ title: "Parade", date: "2026-12-12", time: "08:00", venue: "Port" }],
+  partnerPlaceIds: [],
+  sponsors: [],
+};
 
 function fakeFetch(status: number, body: unknown) {
   const calls: string[] = [];
@@ -24,16 +38,23 @@ describe("fetchVersion", () => {
   });
 });
 
-describe("fetchPlaces", () => {
-  it("returns the version and places", async () => {
-    const { fn, calls } = fakeFetch(200, { version: 3, places: samples });
-    await expect(fetchPlaces(fn)).resolves.toEqual({ version: 3, places: samples });
-    expect(calls).toEqual([`${API_URL}/v1/places`]);
+describe("fetchContent", () => {
+  it("returns the version, places and events from one request", async () => {
+    const { fn, calls } = fakeFetch(200, { version: 3, places: samples, events: [fiesta] });
+    await expect(fetchContent(fn)).resolves.toEqual({ version: 3, places: samples, events: [fiesta] });
+    expect(calls).toEqual([`${API_URL}/v1/content`]);
   });
 
-  it("throws on a server error or something that isn't a place list", async () => {
-    await expect(fetchPlaces(fakeFetch(500, {}).fn)).rejects.toThrow();
-    await expect(fetchPlaces(fakeFetch(200, { version: 3, places: "x" }).fn)).rejects.toThrow();
+  it("cleans both lists, leaving out what can't be shown", async () => {
+    const { title: _t, ...noTitle } = fiesta;
+    const { fn } = fakeFetch(200, { version: 3, places: samples, events: [fiesta, { ...noTitle, id: "bad" }] });
+    expect((await fetchContent(fn)).events).toEqual([fiesta]);
+  });
+
+  it("throws on a server error or something that isn't content", async () => {
+    await expect(fetchContent(fakeFetch(500, {}).fn)).rejects.toThrow();
+    await expect(fetchContent(fakeFetch(200, { version: 3, places: "x", events: [] }).fn)).rejects.toThrow();
+    await expect(fetchContent(fakeFetch(200, { version: 3, places: samples, events: "x" }).fn)).rejects.toThrow();
   });
 
   it("gives up after 10 seconds on a stalled connection", async () => {
@@ -43,7 +64,7 @@ describe("fetchPlaces", () => {
         (_u: string, init: RequestInit) =>
           new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted")))),
       ) as unknown as typeof fetch;
-      const p = fetchPlaces(stalled).catch((e) => e);
+      const p = fetchContent(stalled).catch((e) => e);
       await jest.advanceTimersByTimeAsync(10_500);
       expect(await p).toBeInstanceOf(Error);
     } finally {
@@ -90,5 +111,23 @@ describe("cleanPlaceList", () => {
     expect(cleanPlaceList(null)).toBeNull();
     expect(cleanPlaceList({ version: "1", places: [] })).toBeNull();
     expect(cleanPlaceList({ version: 1, places: "x" })).toBeNull();
+  });
+});
+
+describe("cleanEventList", () => {
+  it("drops events that fail the shared rules or have no id, and keeps the rest", () => {
+    const { id: _id, ...noId } = fiesta;
+    const late = { ...fiesta, id: "late", activities: [{ ...fiesta.activities[0], date: "2027-01-01" }] };
+    expect(cleanEventList([fiesta, noId, late, "junk", null])).toEqual([fiesta]);
+  });
+
+  it("fills missing lists so the Event page never reads undefined", () => {
+    const { sponsors: _s, partnerPlaceIds: _p, ...bare } = fiesta;
+    expect(cleanEventList([bare])).toEqual([fiesta]);
+  });
+
+  it("returns null for something that isn't a list", () => {
+    expect(cleanEventList("x")).toBeNull();
+    expect(cleanEventList(undefined)).toBeNull();
   });
 });

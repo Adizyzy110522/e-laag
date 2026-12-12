@@ -19,9 +19,9 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { Card, SearchField } from "../src/components/ui";
-import { areas, events } from "../src/data/mock";
+import { areas } from "../src/data/mock";
 import { usePlaces } from "../src/data/places";
-import { eventHref, eventsToday } from "../src/data/events";
+import { dateKey, homeEvents } from "../src/data/events";
 import { Carousel, CAROUSEL, carouselItems } from "../src/components/home/Carousel";
 import { AreasHandle } from "../src/components/home/AreasHandle";
 import { SearchIndex } from "../src/components/home/SearchIndex";
@@ -94,9 +94,12 @@ export default function Home() {
     setModeState(m);
   }, []);
   const [introSettled, setIntroSettled] = useState(false); // the search bar's own intro is done
-  // Events on today. Worked out again whenever Home is shown, so a new day is picked up.
-  const [today, setToday] = useState(() => eventsToday(events, new Date()));
-  const { places } = usePlaces();
+  const { places, events } = usePlaces();
+  // Events on today, or (when nothing is on) the ones coming up in the next 30 days. The day is
+  // looked at again whenever Home is shown, so a new day is picked up; fresh events from the
+  // backend are picked up straight away.
+  const [day, setDay] = useState(() => dateKey(new Date()));
+  const today = useMemo(() => homeEvents(events, new Date()), [events, day]);
   // One photo per place, shuffled once when Home opens. It stays put even if fresh places
   // arrive meanwhile, so the carousel never jumps mid-drift; they show next time Home opens.
   const [carouselOrder] = useState(() => carouselItems(places));
@@ -227,7 +230,7 @@ export default function Home() {
 
       leaving.current = false;
       setIntroSettled(false);
-      setToday(eventsToday(events, new Date()));
+      setDay(dateKey(new Date()));
       exit.setValue(0);
       fade.setValue(1);
       setPhrase(pickOther);
@@ -342,7 +345,7 @@ export default function Home() {
 
       // back in the app after a while (maybe a new day): check which events are on today
       const app = AppState.addEventListener("change", (s) => {
-        if (s === "active") setToday(eventsToday(events, new Date()));
+        if (s === "active") setDay(dateKey(new Date()));
       });
 
       // keyboard closed with nothing typed: back to idle
@@ -673,7 +676,7 @@ export default function Home() {
             delayMs={CAROUSEL.entryMs}
             height={eventsH}
             opacity={shown}
-            onPick={(e) => leave(() => router.push(eventHref(e)))}
+            onPick={(e) => leave(() => router.push(`/event/${e.id}`))}
           />
         </View>
       )}

@@ -3,6 +3,7 @@ jest.unmock("../api");
 
 import { ApiError, createApi } from "../api";
 import type { PlaceInput } from "../../../shared/places";
+import type { EventInput } from "../../../shared/events";
 
 const BASE = "https://api.test";
 
@@ -191,5 +192,67 @@ describe("createApi", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("event calls", () => {
+  const ev: EventInput = {
+    areaId: "bato",
+    title: "Bato Fiesta",
+    images: ["https://cdn.example.com/f.jpg"],
+    start: "2026-12-20",
+    end: "2026-12-22",
+    details: "",
+    activities: [{ title: "Parade", date: "2026-12-20", time: "08:00", venue: "Plaza", image: "https://cdn.example.com/p.jpg" }],
+    partnerPlaceIds: [],
+    sponsors: [],
+  };
+
+  it("listEvents reads version and events without the sign-in", async () => {
+    const { fn, calls } = fakeFetch(200, { version: 4, events: [] });
+    await expect(api(fn, null).listEvents()).resolves.toEqual({ version: 4, events: [] });
+    expect(calls[0].url).toBe(`${BASE}/v1/events`);
+    expect(calls[0].init.method).toBe("GET");
+  });
+
+  it("createEvent posts with the token and returns the event the server made", async () => {
+    const made = { id: "bato-bato-fiesta-ab12", ...ev };
+    const { fn, calls } = fakeFetch(201, { version: 5, event: made });
+    await expect(api(fn).createEvent(ev)).resolves.toEqual(made);
+    expect(calls[0].url).toBe(`${BASE}/v1/events`);
+    expect(calls[0].init.method).toBe("POST");
+    expect(new Headers(calls[0].init.headers).get("Authorization")).toBe("Bearer tkn");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual(ev);
+  });
+
+  it("updateEvent and deleteEvent go to that event's address", async () => {
+    const { fn, calls } = fakeFetch(200, { version: 6, event: { id: "a b", ...ev } });
+    await api(fn).updateEvent("a b", ev);
+    expect(calls[0].url).toBe(`${BASE}/v1/events/a%20b`);
+    expect(calls[0].init.method).toBe("PUT");
+    await api(fn).deleteEvent("a b");
+    expect(calls[1].url).toBe(`${BASE}/v1/events/a%20b`);
+    expect(calls[1].init.method).toBe("DELETE");
+    expect(new Headers(calls[1].init.headers).get("Authorization")).toBe("Bearer tkn");
+  });
+
+  it("an event the backend refuses comes back with its field errors", async () => {
+    const err = await failure(
+      api(fakeFetch(400, { error: "invalid", errors: { title: "Title is required." } }).fn).createEvent(ev),
+    );
+    expect(err.kind).toBe("invalid");
+    expect(err.fieldErrors).toEqual({ title: "Title is required." });
+  });
+
+  it("event or activity photos still on this phone are never sent", async () => {
+    const { fn, calls } = fakeFetch(200, {});
+    const cover = { ...ev, images: ["file:///a.jpg"] };
+    const activity = { ...ev, activities: [{ ...ev.activities[0], image: "file:///b.jpg" }] };
+    for (const send of [() => api(fn).createEvent(cover), () => api(fn).updateEvent("x", activity)]) {
+      const err = await send().catch((e) => e);
+      expect(err.kind).toBe("invalid");
+      expect(err.fieldErrors.images).toBe("Some photos haven't uploaded yet. Please try saving again.");
+    }
+    expect(calls).toHaveLength(0);
   });
 });

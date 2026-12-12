@@ -25,11 +25,12 @@ export default function Settings() {
     if (busy.current) return;
     busy.current = true;
     setStatus("Checking for updates…");
-    const places = await refresh(true);
+    const { places, events } = await refresh(true);
     const { failed } = await saveAllPhotos(
       places,
       (url) => Image.prefetch(url, "disk"),
       (done, total) => setStatus(`Saving photos ${done}/${total}…`),
+      events,
     );
     setStatus(
       failed === 0

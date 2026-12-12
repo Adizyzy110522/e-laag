@@ -13,14 +13,18 @@ jest.mock("../theme/themeStorage", () => ({
 
 // The offline download: a refresh spy, and a photo saver the test steps through by hand.
 const twoPlaces = [{ id: "a", images: ["1"] }, { id: "b", images: ["2"] }];
-const mockRefresh = jest.fn(async (_force?: boolean) => twoPlaces);
+const oneEvent = [{ id: "e", images: ["3"], activities: [] }];
+const mockRefresh = jest.fn(async (_force?: boolean) => ({ version: 2, places: twoPlaces, events: oneEvent }));
+let mockSaved: { places: unknown; events: unknown } | null = null;
 jest.mock("../data/places", () => ({
   usePlaces: () => ({ places: [], refresh: mockRefresh }),
 }));
 let mockStep: { progress: (d: number, t: number) => void; finish: (r: object) => void } | null = null;
 jest.mock("../data/offline", () => ({
-  saveAllPhotos: (_places: unknown, _prefetch: unknown, progress: (d: number, t: number) => void) =>
-    new Promise((finish) => (mockStep = { progress, finish })),
+  saveAllPhotos: (places: unknown, _prefetch: unknown, progress: (d: number, t: number) => void, events: unknown) => {
+    mockSaved = { places, events };
+    return new Promise((finish) => (mockStep = { progress, finish }));
+  },
 }));
 
 // Navigation spies; each test can say whether there's a screen to go back to.
@@ -84,6 +88,7 @@ it("still shows the Settings title", () => {
 it("downloading refreshes places, shows photo progress, then says it's ready", async () => {
   await act(async () => fireEvent.press(screen.getByText("DOWNLOAD FOR OFFLINE")));
   expect(mockRefresh).toHaveBeenCalledWith(true);
+  expect(mockSaved).toEqual({ places: twoPlaces, events: oneEvent });
   await act(async () => mockStep!.progress(1, 2));
   expect(screen.getByText("Saving photos 1/2…")).toBeTruthy();
   await act(async () => mockStep!.finish({ saved: 2, failed: 0 }));

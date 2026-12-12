@@ -1,8 +1,11 @@
 import type { Place } from "../data/mock";
 import { AMENITY_KEYS, validatePlace } from "../../../shared/places";
+import { validateEvent, type Event } from "../../../shared/events";
 import { API_URL } from "./api";
 
 export type PlaceList = { version: number; places: Place[] };
+/** Everything E-Laag shows, all from the same backend version. */
+export type Content = { version: number; places: Place[]; events: Event[] };
 
 const TIMEOUT_MS = 10_000;
 
@@ -47,6 +50,21 @@ export function cleanPlaceList(v: unknown): PlaceList | null {
   return { version, places: clean };
 }
 
+// Tidies an event list the same way: each event goes through the rules Dev saves with, and
+// one that doesn't pass (or has no id) is left out on its own. Null when it isn't a list at all.
+export function cleanEventList(v: unknown): Event[] | null {
+  if (!Array.isArray(v)) return null;
+  const clean: Event[] = [];
+  for (const raw of v) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const { id } = raw as { id?: unknown };
+    if (typeof id !== "string" || !id) continue;
+    const check = validateEvent(raw);
+    if (check.ok) clean.push({ id, ...check.event });
+  }
+  return clean;
+}
+
 // GETs one backend path as JSON, giving up after 10 seconds so weak signal can't hang it.
 async function getJson(path: string, doFetch: typeof fetch): Promise<unknown> {
   const controller = new AbortController();
@@ -68,9 +86,11 @@ export async function fetchVersion(doFetch: typeof fetch = fetch): Promise<numbe
   return body.version;
 }
 
-// Every place, with the version it belongs to.
-export async function fetchPlaces(doFetch: typeof fetch = fetch): Promise<PlaceList> {
-  const list = cleanPlaceList(await getJson("/v1/places", doFetch));
-  if (!list) throw new Error("bad place list");
-  return list;
+// Every place and event in one request, so the two always belong to the same version.
+export async function fetchContent(doFetch: typeof fetch = fetch): Promise<Content> {
+  const body = await getJson("/v1/content", doFetch);
+  const list = cleanPlaceList(body);
+  const events = cleanEventList((body as { events?: unknown } | null)?.events);
+  if (!list || !events) throw new Error("bad content");
+  return { version: list.version, places: list.places, events };
 }

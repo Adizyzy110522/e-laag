@@ -233,12 +233,12 @@ test("closing the areas: the cards go, then the carousel enters as the bar settl
 // includes the hidden card too (it's hidden from screen readers while Areas or search is up)
 const eventsCard = () => screen.getByTestId("events-card", { includeHiddenElements: true });
 
-test("after the intro the events card shows and opens its place or area", async () => {
+test("after the intro the events card shows and opens that event's page", async () => {
   await home();
   expect(eventsCard().props.pointerEvents).toBe("auto");
   await act(async () => fireEvent.press(eventsCard()));
   await settle();
-  expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/(place|area)\//));
+  expect(mockPush).toHaveBeenCalledWith("/event/bato-fiesta");
 });
 
 test("card stops taking taps when Areas opens, and comes back when it closes", async () => {
@@ -272,6 +272,32 @@ test("refocus recomputes today's events", async () => {
   await refocus();
   await settle();
   expect(eventsCard()).toBeTruthy();
+});
+
+test("with nothing on today, the card shows an event coming up and opens it", async () => {
+  const d = new Date();
+  const iso = (n: number) => {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  };
+  const soon = {
+    id: "bato-sinulog",
+    areaId: "bato",
+    title: "Bato Sinulog",
+    images: [],
+    start: iso(10),
+    end: iso(12),
+    details: "",
+    activities: [],
+    partnerPlaceIds: [],
+    sponsors: [],
+  };
+  await render(withPlaces(places, <Home />, [soon]));
+  await settle();
+  expect(screen.getByText(/^Coming up · /)).toBeTruthy();
+  await act(async () => fireEvent.press(eventsCard()));
+  await settle();
+  expect(mockPush).toHaveBeenCalledWith("/event/bato-sinulog");
 });
 
 test("the card's holder lets touches through to the search list below", async () => {

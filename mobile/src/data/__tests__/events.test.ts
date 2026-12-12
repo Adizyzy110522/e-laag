@@ -1,17 +1,37 @@
-import { dateKey, eventHref, eventsToday, eventWhen, type LocalEvent } from "../events";
-import { events } from "../mock";
+import type { Activity, Event } from "../../../../shared/events";
+import { validateEvent } from "../../../../shared/events";
+import {
+  cardLabel,
+  cardWhen,
+  dateKey,
+  homeEvents,
+  dayActivities,
+  eventHasEnded,
+  eventsToday,
+  eventWhen,
+  isActivityNow,
+  monthsOf,
+  startingDay,
+  timeText,
+} from "../events";
+import { events, places } from "../mock";
 
-const ev = (over: Partial<LocalEvent>): LocalEvent => ({
+const ev = (over: Partial<Event>): Event => ({
   id: "e",
+  areaId: "bato",
   title: "T",
-  image: "x",
+  images: [],
   start: "2026-12-10",
   end: "2026-12-20",
-  areaId: "bato",
+  details: "",
+  activities: [],
+  partnerPlaceIds: [],
+  sponsors: [],
   ...over,
 });
-// a local date and hour (not UTC)
-const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h);
+const act = (over: Partial<Activity>): Activity => ({ title: "A", date: "2026-12-12", time: "15:00", venue: "Plaza", ...over });
+// a local date and time (not UTC)
+const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min);
 
 test("dateKey uses the local date, zero-padded", () => {
   expect(dateKey(at(2026, 1, 5, 0))).toBe("2026-01-05"); // local midnight
@@ -32,9 +52,31 @@ test("eventsToday keeps input order and handles a one-day event", () => {
   expect(eventsToday([a, b], at(2026, 12, 15)).map((x) => x.id)).toEqual(["a", "b"]);
 });
 
-test("eventHref prefers the place, else the area", () => {
-  expect(eventHref(ev({ placeId: "bato-2" }))).toBe("/place/bato-2");
-  expect(eventHref(ev({}))).toBe("/area/bato");
+test("homeEvents shows today's events when any are on, even with some coming up", () => {
+  const on = ev({ id: "on" });
+  const soon = ev({ id: "soon", start: "2026-12-14", end: "2026-12-15" });
+  expect(homeEvents([soon, on], at(2026, 12, 12)).map((x) => x.id)).toEqual(["on"]);
+});
+
+test("homeEvents falls back to events starting within 30 days, soonest first", () => {
+  const later = ev({ id: "later", start: "2027-01-05", end: "2027-01-14" });
+  const sooner = ev({ id: "sooner", start: "2026-12-20", end: "2026-12-20" });
+  const tooFar = ev({ id: "far", start: "2027-01-12", end: "2027-01-13" }); // 31 days on
+  const ended = ev({ id: "ended", start: "2026-11-01", end: "2026-11-02" });
+  const now = at(2026, 12, 12);
+  expect(homeEvents([later, tooFar, ended, sooner], now).map((x) => x.id)).toEqual(["sooner", "later"]);
+  expect(homeEvents([ev({ id: "edge", start: "2027-01-11", end: "2027-01-11" })], now).map((x) => x.id)).toEqual(["edge"]); // day 30
+  expect(homeEvents([tooFar, ended], now)).toEqual([]);
+});
+
+test("cardLabel and cardWhen: on today vs coming up", () => {
+  const now = at(2026, 12, 12);
+  const on = ev({ end: "2026-12-14" });
+  const soon = ev({ start: "2027-01-05", end: "2027-01-14" });
+  expect(cardLabel(on, now)).toBe("Happening today");
+  expect(cardWhen(on, now)).toBe("Until Dec 14");
+  expect(cardLabel(soon, now)).toBe("Coming up · Jan 5");
+  expect(cardWhen(soon, now)).toBe("Jan 5 – Jan 14");
 });
 
 test("eventWhen", () => {
@@ -43,8 +85,101 @@ test("eventWhen", () => {
   expect(eventWhen(ev({}), at(2026, 12, 20))).toBe("Ends today");
 });
 
-test("sample events: some on today, one past, one future", () => {
+test("eventHasEnded only after the last day is over", () => {
+  expect(eventHasEnded(ev({}), at(2026, 12, 20, 23))).toBe(false);
+  expect(eventHasEnded(ev({}), at(2026, 12, 21, 0))).toBe(true);
+  expect(eventHasEnded(ev({}), at(2026, 12, 1))).toBe(false);
+});
+
+test("startingDay is today during the event, else the nearest end of it", () => {
+  expect(startingDay(ev({}), at(2026, 12, 14))).toBe("2026-12-14");
+  expect(startingDay(ev({}), at(2026, 12, 1))).toBe("2026-12-10");
+  expect(startingDay(ev({}), at(2027, 1, 5))).toBe("2026-12-20");
+});
+
+test("just after midnight, a night activity still running keeps its night in view", () => {
+  const e = ev({ start: "2026-12-10", end: "2026-12-12", activities: [act({ date: "2026-12-12", time: "18:00", endTime: "02:00" })] });
+  // 01:00 on the 13th: the last night's activity still runs, so the event isn't over yet.
+  expect(startingDay(e, at(2026, 12, 13, 1, 0))).toBe("2026-12-12");
+  expect(eventHasEnded(e, at(2026, 12, 13, 1, 0))).toBe(false);
+  // 03:00: it's over.
+  expect(startingDay(e, at(2026, 12, 13, 3, 0))).toBe("2026-12-12");
+  expect(eventHasEnded(e, at(2026, 12, 13, 3, 0))).toBe(true);
+  // Mid-event, 01:00 on the 11th opens on the 10th while the 10th's night runs.
+  const mid = ev({ start: "2026-12-10", end: "2026-12-12", activities: [act({ date: "2026-12-10", time: "18:00", endTime: "02:00" })] });
+  expect(startingDay(mid, at(2026, 12, 11, 1, 0))).toBe("2026-12-10");
+  expect(startingDay(mid, at(2026, 12, 11, 3, 0))).toBe("2026-12-11");
+});
+
+test("monthsOf gives Sunday-first weeks for every month the event touches", () => {
+  const months = monthsOf("2026-12-30", "2027-01-02");
+  expect(months.map((m) => [m.year, m.month])).toEqual([
+    [2026, 12],
+    [2027, 1],
+  ]);
+  // 1 Dec 2026 is a Tuesday: Sunday and Monday of the first week are blank.
+  expect(months[0].weeks[0]).toEqual([null, null, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
+  expect(months[0].weeks.flat().filter(Boolean)).toHaveLength(31);
+  expect(months[0].weeks.every((w) => w.length === 7)).toBe(true);
+  expect(monthsOf("2026-12-08", "2026-12-21")).toHaveLength(1);
+});
+
+test("dayActivities: the featured one is the main, the rest sorted by time", () => {
+  const e = ev({
+    activities: [
+      act({ title: "Late", time: "20:00" }),
+      act({ title: "Main", time: "18:00", featured: true }),
+      act({ title: "Early", time: "07:00" }),
+      act({ title: "Other day", date: "2026-12-13" }),
+    ],
+  });
+  const day = dayActivities(e, "2026-12-12");
+  expect(day.main?.title).toBe("Main");
+  expect(day.rest.map((a) => a.title)).toEqual(["Early", "Late"]);
+});
+
+test("dayActivities: without a featured one, the earliest is the main", () => {
+  const e = ev({ activities: [act({ title: "B", time: "09:00" }), act({ title: "A", time: "06:00" })] });
+  const day = dayActivities(e, "2026-12-12");
+  expect(day.main?.title).toBe("A");
+  expect(day.rest.map((a) => a.title)).toEqual(["B"]);
+  expect(dayActivities(e, "2026-12-15")).toEqual({ main: undefined, rest: [] });
+});
+
+test("isActivityNow: without an end time it counts as on for an hour", () => {
+  const a = act({ time: "15:00" });
+  expect(isActivityNow(a, at(2026, 12, 12, 14, 59))).toBe(false);
+  expect(isActivityNow(a, at(2026, 12, 12, 15, 30))).toBe(true);
+  expect(isActivityNow(a, at(2026, 12, 12, 16, 1))).toBe(false);
+  expect(isActivityNow(a, at(2026, 12, 13, 15, 30))).toBe(false);
+});
+
+test("isActivityNow: an activity running past midnight is on until its end the next morning", () => {
+  const a = act({ time: "18:00", endTime: "02:00" });
+  expect(isActivityNow(a, at(2026, 12, 12, 17, 59))).toBe(false);
+  expect(isActivityNow(a, at(2026, 12, 12, 23, 0))).toBe(true);
+  expect(isActivityNow(a, at(2026, 12, 13, 1, 0))).toBe(true);
+  expect(isActivityNow(a, at(2026, 12, 13, 3, 0))).toBe(false);
+});
+
+test("isActivityNow: with a same-day end time", () => {
+  const a = act({ time: "08:00", endTime: "11:00" });
+  expect(isActivityNow(a, at(2026, 12, 12, 10, 59))).toBe(true);
+  expect(isActivityNow(a, at(2026, 12, 12, 11, 0))).toBe(false);
+});
+
+test("timeText", () => {
+  expect(timeText(act({ time: "15:00" }))).toBe("3:00 PM");
+  expect(timeText(act({ time: "18:00", endTime: "02:00" }))).toBe("6:00 PM – 2:00 AM");
+});
+
+test("sample events: valid, some on today, one past, one future, partners are real places", () => {
   const now = new Date();
+  for (const e of events) {
+    const { id: _id, ...rest } = e;
+    expect(validateEvent(rest).ok).toBe(true);
+    for (const p of e.partnerPlaceIds) expect(places.some((x) => x.id === p)).toBe(true);
+  }
   expect(eventsToday(events, now).length).toBeGreaterThanOrEqual(2);
   expect(events.some((e) => e.end < dateKey(now))).toBe(true);
   expect(events.some((e) => e.start > dateKey(now))).toBe(true);

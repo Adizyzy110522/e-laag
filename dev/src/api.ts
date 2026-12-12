@@ -2,6 +2,7 @@
 // ApiError with a `kind` the screens can turn into a friendly message.
 import { File } from "expo-file-system";
 import type { Place, PlaceInput } from "../../shared/places";
+import type { Event, EventInput } from "../../shared/events";
 
 export type ApiErrorKind =
   | "offline" // no connection, or no answer in time
@@ -28,6 +29,9 @@ export type Inquiry = {
 // What every screen gets from listPlaces. `changedAt` (place id → when it last changed, in ms)
 // is only known in local mode for now.
 export type PlaceList = { version: number; places: Place[]; changedAt?: Record<string, number> };
+
+// What the Events screens get from listEvents.
+export type EventList = { version: number; events: Event[] };
 
 export class ApiError extends Error {
   constructor(
@@ -117,12 +121,22 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
 
   // A photo still on this phone (not yet uploaded) would be a broken picture for every E-Laag
   // user. The editor uploads photos before saving, so this is only a safety net.
-  const checkPhotos = (input: PlaceInput) => {
+  // Events have photos in two places: the cover photos and each activity's own photo.
+  const checkPhotos = (input: PlaceInput | EventInput) => {
     const images = (input as { images?: unknown }).images;
-    if (Array.isArray(images) && images.some((u) => typeof u !== "string" || !u.startsWith("https://"))) {
+    const activities = (input as { activities?: unknown }).activities;
+    const all: unknown[] = Array.isArray(images) ? [...images] : [];
+    if (Array.isArray(activities)) {
+      for (const a of activities) {
+        const image = (a as { image?: unknown } | null)?.image;
+        if (image !== undefined && image !== "") all.push(image);
+      }
+    }
+    if (all.some((u) => typeof u !== "string" || !u.startsWith("https://"))) {
       throw new ApiError("invalid", { images: "Some photos haven't uploaded yet. Please try saving again." });
     }
   };
+  const eventPath = (id: string) => `/v1/events/${encodeURIComponent(id)}`;
 
   return {
     signIn: (password: string) => call<{ token: string; expiresAt: number }>("POST", "/v1/session", { password }),
@@ -137,6 +151,18 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
     },
     deletePlace: async (id: string) => {
       await call("DELETE", placePath(id), undefined, true);
+    },
+    listEvents: () => call<EventList>("GET", "/v1/events"),
+    createEvent: async (input: EventInput) => {
+      checkPhotos(input);
+      return (await call<{ event: Event }>("POST", "/v1/events", input, true)).event;
+    },
+    updateEvent: async (id: string, input: EventInput) => {
+      checkPhotos(input);
+      return (await call<{ event: Event }>("PUT", eventPath(id), input, true)).event;
+    },
+    deleteEvent: async (id: string) => {
+      await call("DELETE", eventPath(id), undefined, true);
     },
     listInquiries: async () => (await call<{ inquiries: Inquiry[] }>("GET", "/v1/inquiries", undefined, true)).inquiries,
     setInquiryDone: async (id: string, done: boolean) => {

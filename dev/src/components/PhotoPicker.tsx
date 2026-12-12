@@ -7,7 +7,8 @@ import { radius, spacing, type, useTheme } from "../theme";
 
 // A place's photos: add from the gallery or the camera, remove one, or make one the cover
 // (the cover is always the first photo). Cancelling or saying no to permission does nothing.
-export function PhotoPicker({ images, onChange }: { images: string[]; onChange: (v: string[]) => void }) {
+// With `max`, the add buttons switch off once that many photos are in.
+export function PhotoPicker({ images, onChange, max }: { images: string[]; onChange: (v: string[]) => void; max?: number }) {
   const t = useTheme();
   const busy = useRef(false); // one picker at a time
   const latest = useRef(images); // the photos as they are now, not when the picker opened
@@ -28,7 +29,8 @@ export function PhotoPicker({ images, onChange }: { images: string[]; onChange: 
       const result = from === "gallery" ? await ImagePicker.launchImageLibraryAsync(options) : await ImagePicker.launchCameraAsync(options);
       if (result.canceled || !result.assets?.length) return;
       const kept = await Promise.all(result.assets.map((a) => keepPhoto(a.uri)));
-      onChange([...latest.current, ...kept]);
+      const room = max === undefined ? kept.length : Math.max(0, max - latest.current.length);
+      onChange([...latest.current, ...kept.slice(0, room)]);
     } catch {
       setProblem("Couldn't add that photo.");
     } finally {
@@ -36,6 +38,7 @@ export function PhotoPicker({ images, onChange }: { images: string[]; onChange: 
     }
   };
 
+  const full = max !== undefined && images.length >= max;
   const makeCover = (i: number) => onChange([images[i], ...images.filter((_, j) => j !== i)]);
   const remove = (i: number) => onChange(images.filter((_, j) => j !== i));
 
@@ -74,8 +77,10 @@ export function PhotoPicker({ images, onChange }: { images: string[]; onChange: 
             key={from}
             testID={`photo-add-${from}`}
             accessibilityRole="button"
+            accessibilityState={{ disabled: full }}
+            disabled={full}
             onPress={() => void add(from)}
-            style={{ flex: 1, flexDirection: "row", gap: spacing.sm, alignItems: "center", justifyContent: "center", height: 48, borderWidth: 1, borderColor: t.border, borderRadius: radius.md }}
+            style={{ opacity: full ? 0.45 : 1, flex: 1, flexDirection: "row", gap: spacing.sm, alignItems: "center", justifyContent: "center", height: 48, borderWidth: 1, borderColor: t.border, borderRadius: radius.md }}
           >
             <MaterialCommunityIcons name={from === "gallery" ? "image-multiple-outline" : "camera-outline"} size={20} color={t.text} />
             <Text style={[type.button, { color: t.text }]}>{from === "gallery" ? "Gallery" : "Camera"}</Text>

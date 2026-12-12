@@ -3,15 +3,19 @@ import { PanResponder, type PanResponderGestureState } from "react-native";
 import { Image } from "expo-image";
 import { useFakeTiming } from "../../../../test/fakeTiming";
 import { EVENTS, EventsCard, swipeTarget } from "../EventsCard";
-import type { LocalEvent } from "../../../data/events";
+import type { Event } from "../../../../../shared/events";
 
-const ev = (id: string, title: string): LocalEvent => ({
+const ev = (id: string, title: string, images = [`https://img/${id}`]): Event => ({
   id,
+  areaId: "bato",
   title,
-  image: `https://img/${id}`,
+  images,
   start: "2000-01-01",
   end: "2999-12-31",
-  areaId: "bato",
+  details: "",
+  activities: [],
+  partnerPlaceIds: [],
+  sponsors: [],
 });
 const three = [ev("a", "A"), ev("b", "B"), ev("c", "C")];
 const two = three.slice(0, 2);
@@ -34,9 +38,20 @@ const next = () => advance(EVENTS.intervalMs + EVENTS.fadeMs);
 const card = () => screen.getByTestId("events-card", { includeHiddenElements: true });
 const label = () => card().props.accessibilityLabel as string;
 
-function ui(events: LocalEvent[], visible = true, onPick = jest.fn()) {
+function ui(events: Event[], visible = true, onPick = jest.fn()) {
   return <EventsCard events={events} areaName={areaName} visible={visible} height={120} onPick={onPick} />;
 }
+
+test("an event with no photos shows a calm calendar tile instead", async () => {
+  await render(ui([ev("a", "A", [])]));
+  expect(screen.getByTestId("event-photo-fallback")).toBeTruthy();
+});
+
+test("an event's first photo is the one shown", async () => {
+  await render(ui([ev("a", "A", ["https://img/first", "https://img/second"])]));
+  expect(screen.queryByTestId("event-photo-fallback")).toBeNull();
+  expect([screen.getByTestId("events-photo").props.source].flat()).toEqual([{ uri: "https://img/first" }]);
+});
 
 test("renders nothing with no events", async () => {
   const r = await render(ui([]));
@@ -98,7 +113,7 @@ test("shrinking the list keeps a valid slide", async () => {
 
 test("prefetches every event image", async () => {
   await render(ui(three));
-  expect(prefetch).toHaveBeenCalledWith(three.map((e) => e.image));
+  expect(prefetch).toHaveBeenCalledWith(three.map((e) => e.images[0]), "disk");
 });
 
 // ---- review fixes ----
@@ -253,4 +268,18 @@ test("a tap while a swipe is still gliding in opens the event arriving", async (
   await release(-1000); // no settle yet: B is still gliding in
   await act(async () => fireEvent.press(card()));
   expect(onPick).toHaveBeenCalledWith(three[1]);
+});
+
+test("an event that hasn't started reads 'Coming up' with its dates", async () => {
+  jest.setSystemTime(new Date(2026, 11, 12, 12)); // Dec 12
+  const soon = { ...ev("s", "Bato Sinulog"), start: "2027-01-05", end: "2027-01-14" };
+  await render(ui([soon]));
+  expect(screen.getByText("Coming up · Jan 5")).toBeTruthy();
+  expect(screen.queryByText("Happening today")).toBeNull();
+  expect(label()).toBe("Bato Sinulog, Bato · Jan 5 – Jan 14");
+});
+
+test("an event that's on reads 'Happening today'", async () => {
+  await render(ui([ev("a", "A")]));
+  expect(screen.getByText("Happening today")).toBeTruthy();
 });

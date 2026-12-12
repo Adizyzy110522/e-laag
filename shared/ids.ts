@@ -17,3 +17,6 @@ export function newPlaceId(areaId: string, name: string, rand: () => number = Ma
     .padStart(4, "0");
   return `${areaId}-${slug}-${suffix}`;
 }
+
+// Event ids are made the same way ("bato-town-fiesta-x7q2"), from the town and the title.
+export const newEventId = newPlaceId;
