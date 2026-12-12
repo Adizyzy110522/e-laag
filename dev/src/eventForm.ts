@@ -24,6 +24,8 @@ export type EventForm = {
   activities: ActivityRow[];
   partnerPlaceIds: string[];
   sponsors: string[];
+  bannerHidden: boolean; // taken off E-Laag's Home banner
+  bannerKeep: boolean; // stays on the banner, labelled Ended, after its last day
 };
 
 let counter = 0;
@@ -39,6 +41,8 @@ export const emptyEventForm = (): EventForm => ({
   activities: [],
   partnerPlaceIds: [],
   sponsors: [],
+  bannerHidden: false,
+  bannerKeep: false,
 });
 
 /** A blank activity on the given day. */
@@ -72,6 +76,8 @@ export const eventToForm = (e: Event): EventForm => ({
   })),
   partnerPlaceIds: [...e.partnerPlaceIds],
   sponsors: [...e.sponsors],
+  bannerHidden: e.bannerHidden === true,
+  bannerKeep: e.bannerKeep === true,
 });
 
 // The form as the shared check and the backend expect it. Rows keep their order, so an error
@@ -93,6 +99,9 @@ export function formToInput(f: EventForm): EventInput {
     }),
     partnerPlaceIds: [...f.partnerPlaceIds],
     sponsors: f.sponsors.map((s) => s.trim()).filter(Boolean),
+    // only sent when on, like the shared check stores them
+    ...(f.bannerHidden ? { bannerHidden: true } : {}),
+    ...(f.bannerKeep ? { bannerKeep: true } : {}),
   };
 }
 

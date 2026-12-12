@@ -36,6 +36,10 @@ export type Event = {
   activities: Activity[];
   partnerPlaceIds: string[];
   sponsors: string[];
+  /** Dev took it off E-Laag's Home banner (it still shows everywhere else). */
+  bannerHidden?: boolean;
+  /** Dev keeps it on the banner, labelled Ended, after its last day (it leaves on its own otherwise). */
+  bannerKeep?: boolean;
 };
 
 export type EventInput = Omit<Event, "id">;
@@ -161,6 +165,16 @@ export function validateEvent(input: unknown): EventCheck {
     if (s) sponsors.push(s);
   });
 
+  // The Home banner settings: on, off or missing. Only "on" is stored, so events saved before
+  // these settings existed look exactly the same.
+  const flag = (key: "bannerHidden" | "bannerKeep") => {
+    const v = input[key];
+    if (v !== undefined && v !== null && typeof v !== "boolean") errors[key] = "Must be on or off.";
+    return v === true;
+  };
+  const bannerHidden = flag("bannerHidden");
+  const bannerKeep = flag("bannerKeep");
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -174,6 +188,8 @@ export function validateEvent(input: unknown): EventCheck {
       activities,
       partnerPlaceIds,
       sponsors,
+      ...(bannerHidden ? { bannerHidden } : {}),
+      ...(bannerKeep ? { bannerKeep } : {}),
     },
   };
 }

@@ -84,6 +84,28 @@ describe("Event editor", () => {
     });
   });
 
+  it("the Home banner chips: shown until switched to hidden, and kept after it ends when asked", async () => {
+    await open(fiesta.id);
+    expect(screen.getByText("SHOWN")).toBeTruthy();
+    expect(screen.getByTestId("banner-keep").props.accessibilityState).toMatchObject({ checked: false });
+    expect(screen.getByText("Leaves the banner the day after it ends, unless kept.")).toBeTruthy();
+    await press("banner-shown");
+    expect(screen.getByText("HIDDEN")).toBeTruthy();
+    await press("banner-keep");
+    expect(screen.getByTestId("banner-keep").props.accessibilityState).toMatchObject({ checked: true });
+    await press("save");
+    await waitFor(() => expect(fakeApi.updateEvent).toHaveBeenCalled());
+    expect(fakeApi.updateEvent.mock.calls[0][1]).toMatchObject({ bannerHidden: true, bannerKeep: true });
+  });
+
+  it("an event saved without touching the banner chips sends no banner settings", async () => {
+    await open(fiesta.id);
+    await press("save");
+    await waitFor(() => expect(fakeApi.updateEvent).toHaveBeenCalled());
+    const sent = fakeApi.updateEvent.mock.calls[0][1];
+    expect("bannerHidden" in sent || "bannerKeep" in sent).toBe(false);
+  });
+
   it("missing fields show the shared errors and send nothing", async () => {
     await open("new");
     await press("save");

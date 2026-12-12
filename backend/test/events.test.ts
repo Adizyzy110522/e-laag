@@ -119,3 +119,17 @@ describe("events", () => {
     expect(await env.PHOTOS.head(keyOf(cover))).toBeNull();
   });
 });
+
+describe("events: Home banner settings", () => {
+  it("stores Dev's banner settings and hands them out, and a wrong value is refused", async () => {
+    const auth = await signIn();
+    const res = await write("POST", "/v1/events", auth, { ...fiesta, bannerHidden: true, bannerKeep: true });
+    expect(res.status).toBe(201);
+    const { id } = ((await res.json()) as { event: { id: string } }).event;
+    const got = (await list()).events.find((e) => e.id === id) as unknown as { bannerHidden?: boolean; bannerKeep?: boolean };
+    expect(got.bannerHidden).toBe(true);
+    expect(got.bannerKeep).toBe(true);
+    const bad = await write("PUT", `/v1/events/${id}`, auth, { ...fiesta, bannerKeep: "yes" });
+    expect(bad.status).toBe(400);
+  });
+});

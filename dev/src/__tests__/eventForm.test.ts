@@ -24,6 +24,15 @@ describe("event form", () => {
     expect(formToInput(eventToForm(event))).toEqual(input);
   });
 
+  it("the Home banner settings survive the round trip, and are left out while off", () => {
+    const kept: Event = { ...event, bannerHidden: true, bannerKeep: true };
+    const { id: _id, ...input } = kept;
+    expect(formToInput(eventToForm(kept))).toEqual(input);
+    expect(emptyEventForm()).toMatchObject({ bannerHidden: false, bannerKeep: false });
+    const plain = formToInput(eventToForm(event));
+    expect("bannerHidden" in plain || "bannerKeep" in plain).toBe(false);
+  });
+
   it("each activity row has its own stable key", () => {
     const keys = eventToForm(event).activities.map((a) => a.key);
     expect(new Set(keys).size).toBe(3);
@@ -41,6 +50,8 @@ describe("event form", () => {
       activities: [],
       partnerPlaceIds: [],
       sponsors: [],
+      bannerHidden: false,
+      bannerKeep: false,
     });
     expect(newActivity("2026-12-12")).toMatchObject({ date: "2026-12-12", title: "", time: "", endTime: "", venue: "", image: "", featured: false });
   });
