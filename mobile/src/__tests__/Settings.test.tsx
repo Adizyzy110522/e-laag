@@ -11,6 +11,18 @@ jest.mock("../theme/themeStorage", () => ({
   saveThemeMode: jest.fn(),
 }));
 
+// The offline download: a refresh spy, and a photo saver the test steps through by hand.
+const twoPlaces = [{ id: "a", images: ["1"] }, { id: "b", images: ["2"] }];
+const mockRefresh = jest.fn(async (_force?: boolean) => twoPlaces);
+jest.mock("../data/places", () => ({
+  usePlaces: () => ({ places: [], refresh: mockRefresh }),
+}));
+let mockStep: { progress: (d: number, t: number) => void; finish: (r: object) => void } | null = null;
+jest.mock("../data/offline", () => ({
+  saveAllPhotos: (_places: unknown, _prefetch: unknown, progress: (d: number, t: number) => void) =>
+    new Promise((finish) => (mockStep = { progress, finish })),
+}));
+
 // Navigation spies; each test can say whether there's a screen to go back to.
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
@@ -67,4 +79,19 @@ it("with nothing to go back to, the back button goes Home", async () => {
 
 it("still shows the Settings title", () => {
   expect(screen.getByText("Settings")).toBeTruthy();
+});
+
+it("downloading refreshes places, shows photo progress, then says it's ready", async () => {
+  await act(async () => fireEvent.press(screen.getByText("DOWNLOAD FOR OFFLINE")));
+  expect(mockRefresh).toHaveBeenCalledWith(true);
+  await act(async () => mockStep!.progress(1, 2));
+  expect(screen.getByText("Saving photos 1/2…")).toBeTruthy();
+  await act(async () => mockStep!.finish({ saved: 2, failed: 0 }));
+  expect(screen.getByText("Ready for offline")).toBeTruthy();
+});
+
+it("says how many photos couldn't be saved", async () => {
+  await act(async () => fireEvent.press(screen.getByText("DOWNLOAD FOR OFFLINE")));
+  await act(async () => mockStep!.finish({ saved: 1, failed: 1 }));
+  expect(screen.getByText("1 photo couldn't be saved. Try again with a better connection.")).toBeTruthy();
 });

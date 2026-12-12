@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  AppState,
   BackHandler,
   Easing,
   FlatList,
@@ -18,10 +19,13 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { Card, SearchField } from "../src/components/ui";
-import { areas, places } from "../src/data/mock";
+import { areas, events } from "../src/data/mock";
+import { usePlaces } from "../src/data/places";
+import { eventHref, eventsToday } from "../src/data/events";
 import { Carousel, CAROUSEL, carouselItems } from "../src/components/home/Carousel";
 import { AreasHandle } from "../src/components/home/AreasHandle";
 import { SearchIndex } from "../src/components/home/SearchIndex";
+import { EventsCard, EVENTS } from "../src/components/home/EventsCard";
 
 // Later these come from the admin panel. Add as many as you like.
 const phrases = [
@@ -47,9 +51,6 @@ const useVal = (v: number) => useRef(new Animated.Value(v)).current;
 // true after the full intro has played once. Lives outside the component, so it
 // survives navigating away and back, and resets only when the app restarts.
 let introPlayed = false;
-
-// One photo per place, shuffled once per app launch (not on every visit to Home).
-const carouselOrder = carouselItems(places);
 
 /** Search: idle (bar at rest, carousel) → list (bar up, live index) → grid (full results). */
 type Mode = "idle" | "list" | "grid";
@@ -93,6 +94,12 @@ export default function Home() {
     setModeState(m);
   }, []);
   const [introSettled, setIntroSettled] = useState(false); // the search bar's own intro is done
+  // Events on today. Worked out again whenever Home is shown, so a new day is picked up.
+  const [today, setToday] = useState(() => eventsToday(events, new Date()));
+  const { places } = usePlaces();
+  // One photo per place, shuffled once when Home opens. It stays put even if fresh places
+  // arrive meanwhile, so the carousel never jumps mid-drift; they show next time Home opens.
+  const [carouselOrder] = useState(() => carouselItems(places));
   const leaving = useRef(false);
   const searchAnim = useRef<Animated.CompositeAnimation | null>(null);
 
@@ -220,6 +227,7 @@ export default function Home() {
 
       leaving.current = false;
       setIntroSettled(false);
+      setToday(eventsToday(events, new Date()));
       exit.setValue(0);
       fade.setValue(1);
       setPhrase(pickOther);
@@ -332,6 +340,11 @@ export default function Home() {
         return false;
       });
 
+      // back in the app after a while (maybe a new day): check which events are on today
+      const app = AppState.addEventListener("change", (s) => {
+        if (s === "active") setToday(eventsToday(events, new Date()));
+      });
+
       // keyboard closed with nothing typed: back to idle
       const kb = Keyboard.addListener("keyboardDidHide", () => {
         if (modeRef.current === "list" && !qRef.current.trim()) toIdle();
@@ -342,6 +355,7 @@ export default function Home() {
         clearInterval(id);
         sub.remove();
         kb.remove();
+        app.remove();
         setIntroSettled(false);
       };
     }, [
@@ -403,7 +417,7 @@ export default function Home() {
     return places.filter((p) =>
       `${p.name} ${p.category} ${areaName(p.areaId)}`.toLowerCase().includes(s),
     );
-  }, [q]);
+  }, [q, places]);
 
   // ---- positions ----
   const greetTop = height * 0.34;
@@ -471,6 +485,13 @@ export default function Home() {
   // carousel sits centred in the gap between the search bar and the areas handle
   const barBottom = greetTop + GREET_H + 20 + 50;
   const handleTop = height - insets.bottom - 28 - 56;
+  // events card: under the top icons, above the greeting; left out if the screen is too short
+  const eventsTop = insets.top + 16 + 28 + 20;
+  const eventsH = Math.min(EVENTS.cardH, greetTop - 24 - eventsTop);
+  const showEvents = today.length > 0 && eventsH >= EVENTS.minH;
+  // it shows only while Home is at rest, and follows the carousel in
+  const eventsVisible = introSettled && mode === "idle" && !isOpen;
+  const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
   const carouselTop = Math.max(barBottom + 24, barBottom + (handleTop - barBottom - CAROUSEL.cardH) / 2);
 
   return (
@@ -637,6 +658,25 @@ export default function Home() {
           <Feather name="settings" size={26} color={t.text} />
         </Pressable>
       </Animated.View>
+
+      {/* Events on today: a fixed card that slideshows through them */}
+      {showEvents && (
+        <View
+          testID="events-wrap"
+          pointerEvents="box-none"
+          style={{ position: "absolute", top: eventsTop, left: PAD, right: PAD }}
+        >
+          <EventsCard
+            events={today}
+            areaName={areaName}
+            visible={eventsVisible}
+            delayMs={CAROUSEL.entryMs}
+            height={eventsH}
+            opacity={shown}
+            onPick={(e) => leave(() => router.push(eventHref(e)))}
+          />
+        </View>
+      )}
 
       {/* Greeting */}
       <Animated.View

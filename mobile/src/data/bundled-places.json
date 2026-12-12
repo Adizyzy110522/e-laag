@@ -1,0 +1,252 @@
+{
+  "version": 27,
+  "places": [
+    {
+      "id": "matalom-1",
+      "areaId": "matalom",
+      "name": "Sample Resort DEVVVV",
+      "category": "Public Spot",
+      "images": [
+        "https://picsum.photos/seed/matalom-1-0/900/700",
+        "https://picsum.photos/seed/matalom-1-1/900/700",
+        "https://picsum.photos/seed/matalom-1-2/900/700",
+        "https://picsum.photos/seed/matalom-1-3/900/700",
+        "https://picsum.photos/seed/matalom-1-4/900/700",
+        "https://picsum.photos/seed/matalom-1-5/900/700",
+        "https://picsum.photos/seed/matalom-1-6/900/700"
+      ],
+      "location": {
+        "lat": 10.35,
+        "lng": 124.78,
+        "address": "Sample Street 1, Matalom, Leyte",
+        "landmark": "Near the town plaza, beside the blue gate."
+      },
+      "hours": [
+        {
+          "label": "Daytime",
+          "time": "8:00 AM – 5:00 PM"
+        }
+      ],
+      "openDays": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "amenities": [
+        "wifi",
+        "restrooms",
+        "parking",
+        "cottages",
+        "aircon",
+        "wheelchair",
+        "cards",
+        "lockers"
+      ],
+      "facilities": [
+        "Cottages",
+        "Function hall",
+        "Rooms"
+      ],
+      "fees": [
+        {
+          "label": "Entrance (adult)",
+          "amount": "₱50"
+        },
+        {
+          "label": "Entrance (kids)",
+          "amount": "₱20"
+        },
+        {
+          "label": "Corkage",
+          "amount": "₱150"
+        },
+        {
+          "label": "Parking",
+          "amount": "₱30"
+        }
+      ],
+      "policies": [
+        "Pets are allowed on a leash.",
+        "No outside speakers or karaoke.",
+        "Please keep the area clean.",
+        "No glass bottles near the pool."
+      ],
+      "contact": {
+        "phones": [
+          "0900 000 0000",
+          "0911 000 0000"
+        ],
+        "facebook": "https://facebook.com/sample"
+      },
+      "verified": "November 1, 2026",
+      "availabilityNote": "Open daily"
+    },
+    {
+      "id": "bato-1",
+      "areaId": "bato",
+      "category": "Resort",
+      "name": "Sample Resort 1",
+      "images": [
+        "https://picsum.photos/seed/bato-1-0/900/700",
+        "https://picsum.photos/seed/bato-1-1/900/700",
+        "https://picsum.photos/seed/bato-1-2/900/700",
+        "https://picsum.photos/seed/bato-1-3/900/700",
+        "https://picsum.photos/seed/bato-1-4/900/700",
+        "https://picsum.photos/seed/bato-1-5/900/700",
+        "https://picsum.photos/seed/bato-1-6/900/700"
+      ],
+      "location": {
+        "lat": 10.379999999999999,
+        "lng": 124.8,
+        "address": "Sample Street 1, Bato, Leyte",
+        "landmark": "Near the town plaza, beside the blue gate."
+      },
+      "hours": [
+        {
+          "label": "Daytime",
+          "time": "8:00 AM – 5:00 PM"
+        }
+      ],
+      "openDays": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "availabilityNote": "Open daily",
+      "amenities": [
+        "wifi",
+        "restrooms",
+        "parking",
+        "cottages",
+        "aircon"
+      ],
+      "facilities": [
+        "Cottages",
+        "Function hall",
+        "Rooms"
+      ],
+      "fees": [
+        {
+          "label": "Entrance (adult)",
+          "amount": "₱50"
+        },
+        {
+          "label": "Entrance (kids)",
+          "amount": "₱20"
+        },
+        {
+          "label": "Corkage",
+          "amount": "₱150"
+        },
+        {
+          "label": "Parking",
+          "amount": "₱30"
+        }
+      ],
+      "policies": [
+        "Pets are allowed on a leash.",
+        "No outside speakers or karaoke.",
+        "Please keep the area clean.",
+        "No glass bottles near the pool."
+      ],
+      "contact": {
+        "phones": [
+          "0900 000 0000",
+          "0911 000 0000"
+        ],
+        "facebook": "https://facebook.com/sample"
+      },
+      "verified": "November 1, 2026"
+    },
+    {
+      "id": "hilongos-3",
+      "areaId": "hilongos",
+      "category": "Nature Spot",
+      "name": "Sample Nature Spot 3",
+      "images": [
+        "https://picsum.photos/seed/hilongos-3-0/900/700",
+        "https://picsum.photos/seed/hilongos-3-1/900/700",
+        "https://picsum.photos/seed/hilongos-3-2/900/700",
+        "https://picsum.photos/seed/hilongos-3-3/900/700",
+        "https://picsum.photos/seed/hilongos-3-4/900/700",
+        "https://picsum.photos/seed/hilongos-3-5/900/700",
+        "https://picsum.photos/seed/hilongos-3-6/900/700"
+      ],
+      "location": {
+        "lat": 10.418,
+        "lng": 124.828,
+        "address": "Sample Street 3, Hilongos, Leyte",
+        "landmark": "Near the town plaza, beside the blue gate."
+      },
+      "hours": [
+        {
+          "label": "Daytime",
+          "time": "8:00 AM – 5:00 PM"
+        }
+      ],
+      "openDays": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "availabilityNote": "Closed every Monday",
+      "amenities": [
+        "wifi",
+        "restrooms",
+        "parking",
+        "cottages",
+        "aircon"
+      ],
+      "facilities": [
+        "Cottages",
+        "Function hall",
+        "Rooms",
+        "Swimming pool",
+        "Dining area"
+      ],
+      "fees": [
+        {
+          "label": "Entrance (adult)",
+          "amount": "₱50"
+        },
+        {
+          "label": "Entrance (kids)",
+          "amount": "₱20"
+        },
+        {
+          "label": "Corkage",
+          "amount": "₱150"
+        },
+        {
+          "label": "Parking",
+          "amount": "₱30"
+        }
+      ],
+      "policies": [
+        "Pets are allowed on a leash.",
+        "No outside speakers or karaoke.",
+        "Please keep the area clean.",
+        "No glass bottles near the pool."
+      ],
+      "contact": {
+        "phones": [
+          "0900 000 0000",
+          "0911 000 0000"
+        ],
+        "facebook": "https://facebook.com/sample"
+      },
+      "verified": "November 1, 2026"
+    }
+  ]
+}

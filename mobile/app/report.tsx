@@ -21,8 +21,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { PrimaryButton } from "../src/components/brand";
 import { devContact } from "../src/config/contact";
-import { ReportType, sendReport } from "../src/services/reports";
-import { getPlace } from "../src/data/mock";
+import { ReportError, ReportType, sendReport } from "../src/services/reports";
+import { usePlaces } from "../src/data/places";
 
 const inOut = Easing.bezier(0.65, 0, 0.35, 1);
 
@@ -344,10 +344,11 @@ export default function ReportScreen() {
     TYPES.find((x) => x.value === params.type)?.value ?? "new_place",
   );
   // The place only belongs to a "Place update"; switching to another type drops it.
+  const { getPlace } = usePlaces();
   const about = kind === "place_update" ? getPlace(params.placeId) : undefined;
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error" | "too_many">(
     "idle",
   );
   const [missing, setMissing] = useState(false);
@@ -393,8 +394,8 @@ export default function ReportScreen() {
         ...(about ? { placeId: about.id } : {}),
       });
       setStatus("sent");
-    } catch {
-      setStatus("error");
+    } catch (e) {
+      setStatus(e instanceof ReportError && e.kind === "too_many" ? "too_many" : "error");
     }
   };
 
@@ -529,6 +530,7 @@ export default function ReportScreen() {
                 value={name}
                 onChangeText={setName}
                 placeholder="Optional"
+                maxLength={80} // the backend's limit (shared/inquiries.ts)
                 autoCapitalize="words"
                 returnKeyType="next"
               />
@@ -544,6 +546,7 @@ export default function ReportScreen() {
                 }}
                 // the place is already named above, so just ask what changed
                 placeholder={about ? "What changed? (hours, prices, closed days, photos…)" : current.hint}
+                maxLength={2000} // the backend's limit (shared/inquiries.ts)
                 multiline
                 textAlignVertical="top"
                 style={{
@@ -570,6 +573,16 @@ export default function ReportScreen() {
                 >
                   Couldn’t send your report. Check your connection and try
                   again.
+                </Text>
+              )}
+              {status === "too_many" && (
+                <Text
+                  style={[
+                    type.bodySmall,
+                    { color: t.accentOnSurface, marginTop: 8 },
+                  ]}
+                >
+                  You've sent a few reports already. Please try again in a little while.
                 </Text>
               )}
             </Reveal>

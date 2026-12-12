@@ -1,9 +1,13 @@
+import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { Image } from "expo-image";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type, useTheme } from "../src/theme/brand";
 import { PrimaryButton, ThemeSwitch } from "../src/components/brand";
+import { usePlaces } from "../src/data/places";
+import { saveAllPhotos } from "../src/data/offline";
 
 export default function Settings() {
   const t = useTheme();
@@ -11,6 +15,29 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   // Back to where the user came from, or Home if the app was opened straight onto Settings.
   const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
+  const { refresh } = usePlaces();
+  const [status, setStatus] = useState("");
+  const busy = useRef(false);
+
+  // Gets the newest places, then saves every photo onto the phone so the app works offline.
+  // Only ever runs when the user taps the button. A second tap while it runs is ignored.
+  const download = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setStatus("Checking for updates…");
+    const places = await refresh(true);
+    const { failed } = await saveAllPhotos(
+      places,
+      (url) => Image.prefetch(url, "disk"),
+      (done, total) => setStatus(`Saving photos ${done}/${total}…`),
+    );
+    setStatus(
+      failed === 0
+        ? "Ready for offline"
+        : `${failed} photo${failed === 1 ? "" : "s"} couldn't be saved. Try again with a better connection.`,
+    );
+    busy.current = false;
+  };
   return (
     <View
       testID="settings-screen"
@@ -36,7 +63,12 @@ export default function Settings() {
         <Text style={[type.body, { color: t.textSecondary }]}>
           Download the latest places and photos to use the app without internet.
         </Text>
-        <PrimaryButton label="DOWNLOAD FOR OFFLINE" onPress={() => {}} />
+        <PrimaryButton label="DOWNLOAD FOR OFFLINE" onPress={() => void download()} />
+        {status ? (
+          <Text accessibilityLiveRegion="polite" style={[type.body, { color: t.textSecondary }]}>
+            {status}
+          </Text>
+        ) : null}
       </View>
     </View>
   );

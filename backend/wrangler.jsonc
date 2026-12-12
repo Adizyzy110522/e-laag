@@ -1,0 +1,22 @@
+// E-Laag's backend: one Worker in front of one D1 database, on Cloudflare's free plan.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "e-laag-api",
+  "main": "src/index.ts",
+  // The newest date the bundled workerd runtime knows about.
+  "compatibility_date": "2026-12-08",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "e-laag",
+      // Created 2026-12-11 in APAC. An id, not a secret.
+      "database_id": "d8d9e1a1-643b-48d1-87bf-13c112412bd3",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Place photos. A bucket of its own (created 2026-12-12, APAC) so this Worker can never
+  // reach the portfolio's files. It is private: photos are served through /v1/photos/:key.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "e-laag-photos" }]
+  // OWNER_PASSWORD_HASH and TOKEN_SECRET are Worker secrets, set with `wrangler secret put`.
+  // They never live in this file or anywhere else in the repo.
+}

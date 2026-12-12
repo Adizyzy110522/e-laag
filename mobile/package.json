@@ -46,13 +46,15 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "test": "jest"
+    "test": "jest",
+    "snapshot": "node scripts/snapshot-places.mjs"
   },
   "private": true,
   "jest": {
     "preset": "jest-expo",
     "moduleNameMapper": {
-      "\\.(pmtiles|mbtiles|bin|pbf)$": "<rootDir>/test/assetStub.js"
+      "\\.(pmtiles|mbtiles|bin|pbf)$": "<rootDir>/test/assetStub.js",
+      "bundled-places\\.json$": "<rootDir>/test/bundledPlacesStub.js"
     },
     "testTimeout": 15000
   }

@@ -1,0 +1,7 @@
+node_modules
+.expo
+android
+ios
+
+# Offline map copied from mobile/assets/map by scripts/copy-map.mjs
+assets/map/

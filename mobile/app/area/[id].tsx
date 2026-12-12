@@ -26,7 +26,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, type, useTheme } from "../../src/theme/brand";
 import { Card, SearchField } from "../../src/components/ui";
-import { areas, places } from "../../src/data/mock";
+import { areas } from "../../src/data/mock";
+import { usePlaces } from "../../src/data/places";
 
 const inOut = Easing.bezier(0.65, 0, 0.35, 1);
 
@@ -107,6 +108,7 @@ export default function AreaScreen() {
   const leaving = useRef(false);
   const firstFocus = useRef(true);
   const area = areas.find((a) => a.id === id);
+  const { places } = usePlaces();
   const cardW = (width - 48 - 12) / 2;
 
   const list = useMemo(
@@ -116,7 +118,7 @@ export default function AreaScreen() {
           p.areaId === id &&
           p.name.toLowerCase().includes(q.trim().toLowerCase()),
       ),
-    [id, q],
+    [id, q, places],
   );
 
   const runExit = (then: () => void) => {
