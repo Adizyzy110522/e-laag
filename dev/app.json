@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "E-laag: Dev",
+    "slug": "e-laag-dev",
+    "scheme": "elaagdev",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.cazmire.elaag.dev",
+      "versionCode": 1,
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      "expo-splash-screen",
+      "expo-sqlite",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "E-laag: Dev opens your photos so you can add pictures of a place.",
+          "cameraPermission": "E-laag: Dev uses the camera so you can take pictures of a place."
+        }
+      ],
+      "expo-asset",
+      "@maplibre/maplibre-react-native"
+    ]
+  }
+}

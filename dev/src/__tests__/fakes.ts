@@ -1,0 +1,13 @@
+// Stand-ins used by jest.setup.js. Kept free of app imports, so loading them can't loop back
+// into the code they replace.
+export const memoryStore = new Map<string, string>();
+
+export const fakeApi = {
+  signIn: jest.fn(),
+  listPlaces: jest.fn(),
+  createPlace: jest.fn(),
+  updatePlace: jest.fn(),
+  deletePlace: jest.fn(),
+  listInquiries: jest.fn(),
+  setInquiryDone: jest.fn(),
+};
