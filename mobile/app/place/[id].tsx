@@ -328,7 +328,7 @@ const WEEK = [
   ["Sun", 0],
 ] as const;
 
-// The ten detail sections, in order
+// The detail sections, in order (Other facilities only when there are any)
 function DetailsList({
   place,
   width,
@@ -532,12 +532,18 @@ function DetailsList({
         </View>
       ),
     },
-    {
-      key: "facilities",
-      icon: "home-outline",
-      label: "Facilities",
-      body: <Bullets items={place.facilities} />,
-    },
+    // Only what the amenity icons can't say (a boat rental, a viewing deck), so it's left
+    // out entirely when there's nothing extra.
+    ...(place.facilities.length
+      ? [
+          {
+            key: "facilities",
+            icon: "home-outline" as IconName,
+            label: "Other facilities",
+            body: <Bullets items={place.facilities} />,
+          },
+        ]
+      : []),
     {
       key: "fees",
       icon: "currency-php",

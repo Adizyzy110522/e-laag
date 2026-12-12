@@ -43,9 +43,9 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area"
     ],
     "fees": [
       {
@@ -127,10 +127,10 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck"
     ],
     "fees": [
       {
@@ -208,11 +208,11 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables"
     ],
     "fees": [
       {
@@ -291,12 +291,12 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area",
-      "Bar and lounge"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables",
+      "Souvenir shop"
     ],
     "fees": [
       {
@@ -378,9 +378,9 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area"
     ],
     "fees": [
       {
@@ -458,10 +458,10 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck"
     ],
     "fees": [
       {
@@ -540,11 +540,11 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables"
     ],
     "fees": [
       {
@@ -622,12 +622,12 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area",
-      "Bar and lounge"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables",
+      "Souvenir shop"
     ],
     "fees": [
       {
@@ -706,9 +706,9 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area"
     ],
     "fees": [
       {
@@ -790,10 +790,10 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck"
     ],
     "fees": [
       {
@@ -871,11 +871,11 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables"
     ],
     "fees": [
       {
@@ -954,12 +954,12 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area",
-      "Bar and lounge"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables",
+      "Souvenir shop"
     ],
     "fees": [
       {
@@ -1041,9 +1041,9 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area"
     ],
     "fees": [
       {
@@ -1121,10 +1121,10 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck"
     ],
     "fees": [
       {
@@ -1203,11 +1203,11 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables"
     ],
     "fees": [
       {
@@ -1285,12 +1285,12 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area",
-      "Bar and lounge"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables",
+      "Souvenir shop"
     ],
     "fees": [
       {
@@ -1369,9 +1369,9 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area"
     ],
     "fees": [
       {
@@ -1453,10 +1453,10 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck"
     ],
     "fees": [
       {
@@ -1534,11 +1534,11 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables"
     ],
     "fees": [
       {
@@ -1617,12 +1617,12 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area",
-      "Bar and lounge"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables",
+      "Souvenir shop"
     ],
     "fees": [
       {
@@ -1704,9 +1704,9 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area"
     ],
     "fees": [
       {
@@ -1784,10 +1784,10 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck"
     ],
     "fees": [
       {
@@ -1866,11 +1866,11 @@
       "aircon"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables"
     ],
     "fees": [
       {
@@ -1948,12 +1948,12 @@
       "videoke"
     ],
     "facilities": [
-      "Cottages",
-      "Function hall",
-      "Rooms",
-      "Swimming pool",
-      "Dining area",
-      "Bar and lounge"
+      "Basketball court",
+      "Boat rental",
+      "Fishing area",
+      "Viewing deck",
+      "Picnic tables",
+      "Souvenir shop"
     ],
     "fees": [
       {

@@ -267,8 +267,8 @@ export default function Editor() {
           <Section label="Amenities" error={err("amenities")}>
             <AmenityGrid values={form.amenities} onChange={(v) => set("amenities", v)} />
           </Section>
-          <Section label="Facilities" error={err("facilities")}>
-            <ListEditor id="facilities" items={form.facilities} onChange={(v) => set("facilities", v)} placeholder="Function hall" />
+          <Section label="Other facilities" hint="Only what the amenity icons don't cover." error={err("facilities")}>
+            <ListEditor id="facilities" items={form.facilities} onChange={(v) => set("facilities", v)} placeholder="Basketball court" />
           </Section>
           <Section label="Fees" error={err("fees")}>
             <PairListEditor id="fees" keys={["label", "amount"]} placeholders={["Entrance", "₱50"]} rows={form.fees} onChange={(v) => set("fees", v)} />

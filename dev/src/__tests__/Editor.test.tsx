@@ -294,12 +294,19 @@ describe("Place editor", () => {
     expect(fakeApi.createPlace.mock.calls[0][0].openDays).toEqual([1]);
   });
 
+  it("Other facilities says it's only for what the amenity icons don't cover", async () => {
+    await open("new");
+    expect(screen.getByText("Other facilities")).toBeTruthy();
+    expect(screen.getByText("Only what the amenity icons don't cover.")).toBeTruthy();
+    expect(screen.queryByText("Facilities")).toBeNull();
+  });
+
   it("list rows can be added and removed", async () => {
     fakeApi.createPlace.mockResolvedValue(matalom3);
     await open("new");
     await fillRequired();
     await press("facilities-add");
-    await type("facilities-0", "Function hall");
+    await type("facilities-0", "Boat rental");
     await press("facilities-add");
     await type("facilities-1", "Rooms");
     await press("facilities-remove-0");

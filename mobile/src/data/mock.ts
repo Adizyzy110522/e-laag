@@ -60,13 +60,14 @@ const allAmenities: AmenityKey[] = [
   "aircon",
   "videoke",
 ];
+// Extra facilities the amenity icons don't cover (the icons already say cottages, pool, etc.)
 const allFacilities = [
-  "Cottages",
-  "Function hall",
-  "Rooms",
-  "Swimming pool",
-  "Dining area",
-  "Bar and lounge",
+  "Basketball court",
+  "Boat rental",
+  "Fishing area",
+  "Viewing deck",
+  "Picnic tables",
+  "Souvenir shop",
 ];
 
 // Sample places, kept only as test fixtures (and the tests' stand-in for the built-in snapshot).

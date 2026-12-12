@@ -3,11 +3,25 @@ import { radius, spacing, type, useTheme } from "../theme";
 import { ErrorText } from "./ui";
 
 // A section heading with an optional error under it (used for lists and pickers).
-export function Section({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
+// A labelled block of the form. `hint` is a short line under the label saying what belongs here.
+export function Section({
+  label,
+  hint,
+  error,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  error?: string;
+  children: React.ReactNode;
+}) {
   const t = useTheme();
   return (
     <View style={{ marginBottom: spacing.lg }}>
       <Text style={[type.label, { color: t.textSecondary, marginBottom: spacing.sm }]}>{label}</Text>
+      {hint ? (
+        <Text style={[type.body, { color: t.textSecondary, marginBottom: spacing.sm }]}>{hint}</Text>
+      ) : null}
       {children}
       {error ? <ErrorText>{error}</ErrorText> : null}
     </View>
