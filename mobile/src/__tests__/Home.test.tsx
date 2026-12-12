@@ -226,3 +226,69 @@ test("closing the areas: the cards go, then the carousel enters as the bar settl
   await settle(300); // t=800: cards gone (650) → bar settling and carousel entering together
   expect(carouselShowing()).toBe(true);
 });
+
+// ---- events card (above the greeting) ----
+// includes the hidden card too (it's hidden from screen readers while Areas or search is up)
+const eventsCard = () => screen.getByTestId("events-card", { includeHiddenElements: true });
+
+test("after the intro the events card shows and opens its place or area", async () => {
+  await home();
+  expect(eventsCard().props.pointerEvents).toBe("auto");
+  await act(async () => fireEvent.press(eventsCard()));
+  await settle();
+  expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/(place|area)\//));
+});
+
+test("card stops taking taps when Areas opens, and comes back when it closes", async () => {
+  await home();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  expect(eventsCard().props.pointerEvents).toBe("none");
+  await settle();
+  await back();
+  await settle();
+  expect(eventsCard().props.pointerEvents).toBe("auto");
+});
+
+test("card stops taking taps when typing, and comes back on back", async () => {
+  await home();
+  await type("r");
+  expect(eventsCard().props.pointerEvents).toBe("none");
+  await settle();
+  await back();
+  await settle();
+  expect(eventsCard().props.pointerEvents).toBe("auto");
+});
+
+test("refocus recomputes today's events", async () => {
+  await home();
+  const now = Date.now();
+  jest.setSystemTime(now + 60 * 24 * 3600 * 1000); // two months on: every sample event is over
+  await refocus();
+  await settle();
+  expect(screen.queryByTestId("events-card")).toBeNull();
+  jest.setSystemTime(now);
+  await refocus();
+  await settle();
+  expect(eventsCard()).toBeTruthy();
+});
+
+test("the card's holder lets touches through to the search list below", async () => {
+  await home();
+  expect(screen.getByTestId("events-wrap").props.pointerEvents).toBe("box-none");
+});
+
+test("coming back to the app (not just to Home) recomputes today's events", async () => {
+  const { AppState } = require("react-native");
+  let onChange: ((s: string) => void) | undefined;
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_e: unknown, h: unknown) => {
+    onChange = h as (s: string) => void;
+    return { remove: () => {} };
+  });
+  await home();
+  const now = Date.now();
+  jest.setSystemTime(now + 60 * 24 * 3600 * 1000); // left open for two months: every sample is over
+  await act(async () => onChange?.("active"));
+  await settle();
+  expect(screen.queryByTestId("events-card")).toBeNull();
+  jest.setSystemTime(now);
+});

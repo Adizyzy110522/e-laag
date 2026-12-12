@@ -1,4 +1,5 @@
 import type { AmenityKey } from "./catalog";
+import { dateKey, type LocalEvent } from "./events";
 
 export type Area = { id: string; name: string; image: string };
 
@@ -117,3 +118,55 @@ export const places: Place[] = areas.flatMap((a, ai) =>
 );
 
 export const getPlace = (id?: string) => places.find((p) => p.id === id);
+
+// A date `n` days from today (negative = in the past), so the sample events are
+// always current while developing.
+const addDays = (n: number) => {
+  const d = new Date();
+  return dateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
+};
+
+// Sample events for development. Three are on today, one has ended, one is next week.
+export const events: LocalEvent[] = [
+  {
+    id: "bato-fiesta",
+    title: "Bato Town Fiesta",
+    image: img("bato-fiesta", 900, 500),
+    start: addDays(-4),
+    end: addDays(9),
+    areaId: "bato",
+  },
+  {
+    id: "matalom-food-bazaar",
+    title: "Food Bazaar by the Sea",
+    image: img("matalom-bazaar", 900, 500),
+    start: addDays(-1),
+    end: addDays(2),
+    areaId: "matalom",
+    placeId: "matalom-5",
+  },
+  {
+    id: "hilongos-night-market",
+    title: "Hilongos Night Market",
+    image: img("hilongos-market", 900, 500),
+    start: addDays(0),
+    end: addDays(0),
+    areaId: "hilongos",
+  },
+  {
+    id: "bato-fun-run",
+    title: "Bato Fun Run",
+    image: img("bato-run", 900, 500),
+    start: addDays(-20),
+    end: addDays(-19),
+    areaId: "bato",
+  },
+  {
+    id: "matalom-beach-cleanup",
+    title: "Matalom Beach Cleanup",
+    image: img("matalom-cleanup", 900, 500),
+    start: addDays(7),
+    end: addDays(7),
+    areaId: "matalom",
+  },
+];

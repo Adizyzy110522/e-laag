@@ -1,0 +1,256 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { PanResponder, type PanResponderGestureState } from "react-native";
+import { Image } from "expo-image";
+import { useFakeTiming } from "../../../../test/fakeTiming";
+import { EVENTS, EventsCard, swipeTarget } from "../EventsCard";
+import type { LocalEvent } from "../../../data/events";
+
+const ev = (id: string, title: string): LocalEvent => ({
+  id,
+  title,
+  image: `https://img/${id}`,
+  start: "2000-01-01",
+  end: "2999-12-31",
+  areaId: "bato",
+});
+const three = [ev("a", "A"), ev("b", "B"), ev("c", "C")];
+const two = three.slice(0, 2);
+const areaName = () => "Bato";
+
+let prefetch: jest.SpyInstance;
+beforeEach(() => {
+  jest.useFakeTimers();
+  useFakeTiming();
+  prefetch = jest.spyOn(Image, "prefetch").mockResolvedValue(true);
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+const advance = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+const next = () => advance(EVENTS.intervalMs + EVENTS.fadeMs);
+// includes the hidden card too (it's hidden from screen readers while not visible)
+const card = () => screen.getByTestId("events-card", { includeHiddenElements: true });
+const label = () => card().props.accessibilityLabel as string;
+
+function ui(events: LocalEvent[], visible = true, onPick = jest.fn()) {
+  return <EventsCard events={events} areaName={areaName} visible={visible} height={120} onPick={onPick} />;
+}
+
+test("renders nothing with no events", async () => {
+  const r = await render(ui([]));
+  expect(r.toJSON()).toBeNull();
+});
+
+test("shows the first event with area and date", async () => {
+  await render(ui(three));
+  expect(label()).toMatch(/^A, Bato · Until Dec 31$/);
+});
+
+test("one event: no dots and no change over time", async () => {
+  await render(ui([three[0]]));
+  await advance(20000);
+  expect(label()).toMatch(/^A,/);
+  expect(screen.queryAllByTestId("events-dot")).toHaveLength(0);
+});
+
+test("advances and wraps", async () => {
+  await render(ui(three));
+  expect(screen.getAllByTestId("events-dot")).toHaveLength(3);
+  await next();
+  expect(label()).toMatch(/^B,/);
+  await next();
+  await next();
+  expect(label()).toMatch(/^A,/);
+});
+
+test("pauses while hidden", async () => {
+  const r = await render(ui(three));
+  await next();
+  await r.rerender(ui(three, false));
+  await advance(20000);
+  await r.rerender(ui(three, true));
+  expect(label()).toMatch(/^B,/);
+});
+
+test("not tappable while hidden", async () => {
+  await render(ui(three, false));
+  expect(card().props.pointerEvents).toBe("none");
+});
+
+test("tap calls onPick with the showing event", async () => {
+  const onPick = jest.fn();
+  await render(ui(three, true, onPick));
+  await next();
+  await act(async () => fireEvent.press(card()));
+  expect(onPick).toHaveBeenCalledWith(three[1]);
+});
+
+test("shrinking the list keeps a valid slide", async () => {
+  const r = await render(ui(three));
+  await next();
+  await next();
+  expect(label()).toMatch(/^C,/);
+  await r.rerender(ui(two));
+  expect(label()).toMatch(/^A,/);
+});
+
+test("prefetches every event image", async () => {
+  await render(ui(three));
+  expect(prefetch).toHaveBeenCalledWith(three.map((e) => e.image));
+});
+
+// ---- review fixes ----
+test("hidden card lets touches through to what's underneath", async () => {
+  const r = await render(ui(three, false));
+  const wrap = () => screen.getByTestId("events-card-wrap", { includeHiddenElements: true });
+  expect(wrap().props.pointerEvents).toBe("none");
+  await r.rerender(ui(three, true));
+  expect(wrap().props.pointerEvents).toBe("box-none");
+});
+
+test("hidden card is out of the screen reader's way", async () => {
+  const r = await render(ui(three, false));
+  const wrap = () => screen.getByTestId("events-card-wrap", { includeHiddenElements: true });
+  expect(wrap().props.importantForAccessibility).toBe("no-hide-descendants");
+  expect(wrap().props.accessibilityElementsHidden).toBe(true);
+  await r.rerender(ui(three, true));
+  expect(wrap().props.importantForAccessibility).toBe("auto");
+  expect(wrap().props.accessibilityElementsHidden).toBe(false);
+});
+
+test("each slide has a solid backing, so an unloaded photo never shows the slide below", async () => {
+  const { StyleSheet } = require("react-native");
+  const { palette } = require("../../../theme/brand");
+  await render(ui(three));
+  await advance(EVENTS.intervalMs + EVENTS.fadeMs / 2); // mid-fade: two slides
+  const slides = screen.getAllByTestId("events-slide");
+  expect(slides).toHaveLength(2);
+  slides.forEach((s) => expect(StyleSheet.flatten(s.props.style).backgroundColor).toBe(palette.inkSurface));
+});
+
+// ---- swiping inside the card ----
+type PanCfg = Parameters<typeof PanResponder.create>[0];
+const gesture = (g: Partial<PanResponderGestureState>) => ({ dx: 0, dy: 0, vx: 0, vy: 0, ...g }) as PanResponderGestureState;
+let create: jest.SpyInstance;
+beforeEach(() => {
+  create = jest.spyOn(PanResponder, "create");
+});
+const pan = (): PanCfg => create.mock.calls.at(-1)![0];
+const grant = () => act(async () => pan().onPanResponderGrant!({} as never, gesture({})));
+const release = (dx: number, vx = 0) => act(async () => pan().onPanResponderRelease!({} as never, gesture({ dx, vx })));
+async function drag(dx: number, vx = 0) {
+  await grant();
+  await act(async () => pan().onPanResponderMove!({} as never, gesture({ dx })));
+  await release(dx, vx);
+  await advance(EVENTS.settleMs);
+}
+const claims = (dx: number, dy: number) => pan().onMoveShouldSetPanResponder!({} as never, gesture({ dx, dy }));
+
+test("swipeTarget: past a quarter of the width, or a flick", () => {
+  expect(swipeTarget(-100, 0, 300)).toBe(1);
+  expect(swipeTarget(100, 0, 300)).toBe(-1);
+  expect(swipeTarget(-40, 0, 300)).toBe(0);
+  expect(swipeTarget(-20, -0.8, 300)).toBe(1);
+  expect(swipeTarget(20, 0.8, 300)).toBe(-1);
+});
+
+test("drag left moves to the next event", async () => {
+  await render(ui(three));
+  await drag(-1000);
+  expect(label()).toMatch(/^B,/);
+});
+
+test("drag right on the first wraps to the last", async () => {
+  await render(ui(three));
+  await drag(1000);
+  expect(label()).toMatch(/^C,/);
+});
+
+test("short drag springs back", async () => {
+  await render(ui(three));
+  await drag(-10);
+  expect(label()).toMatch(/^A,/);
+});
+
+test("swipe restarts the slideshow clock", async () => {
+  await render(ui(three));
+  await advance(EVENTS.intervalMs - 1000);
+  await drag(-1000);
+  expect(label()).toMatch(/^B,/);
+  await advance(EVENTS.intervalMs - 100);
+  expect(label()).toMatch(/^B,/);
+  await advance(100 + EVENTS.fadeMs);
+  expect(label()).toMatch(/^C,/);
+});
+
+test("two events: either direction lands on the other", async () => {
+  await render(ui(two));
+  await drag(-1000);
+  expect(label()).toMatch(/^B,/);
+  await drag(-1000);
+  expect(label()).toMatch(/^A,/);
+  await drag(1000);
+  expect(label()).toMatch(/^B,/);
+});
+
+test("a drag mid-fade cancels the fade", async () => {
+  await render(ui(three));
+  await advance(EVENTS.intervalMs + EVENTS.fadeMs / 2);
+  expect(screen.getAllByTestId("events-slide")).toHaveLength(2); // mid-fade
+  await grant();
+  // the drag row: previous, current, next, and no half-faded layer on top
+  expect(screen.getAllByTestId("events-slide")).toHaveLength(3);
+  await release(0);
+  await advance(EVENTS.settleMs + EVENTS.fadeMs);
+  expect(label()).toMatch(/^A,/);
+  expect(screen.getAllByTestId("events-slide")).toHaveLength(1);
+});
+
+test("pan only claims sideways drags while visible with 2+ events", async () => {
+  const r = await render(ui(three));
+  expect(claims(30, 2)).toBe(true);
+  expect(claims(5, 30)).toBe(false);
+  await r.rerender(ui(three, false));
+  expect(claims(30, 2)).toBe(false);
+  await r.rerender(ui([three[0]]));
+  expect(claims(30, 2)).toBe(false);
+});
+
+test("tap after a swipe opens the new event", async () => {
+  const onPick = jest.fn();
+  await render(ui(three, true, onPick));
+  await drag(-1000);
+  await act(async () => fireEvent.press(card()));
+  expect(onPick).toHaveBeenCalledWith(three[1]);
+});
+
+test("once claimed, the drag isn't handed over mid-swipe", async () => {
+  await render(ui(three));
+  expect(pan().onPanResponderTerminationRequest!({} as never, gesture({}))).toBe(false);
+});
+
+// Android drops the rest of a touch if the view under the finger is removed mid-gesture
+test("the slide under the finger stays mounted when a drag starts", async () => {
+  await render(ui(three));
+  const before = screen.getAllByTestId("events-slide")[0];
+  await grant();
+  expect(screen.getAllByTestId("events-slide")).toContain(before);
+});
+
+test("the fading-in layer never takes touches, so a drag mid-fade can't lose its view", async () => {
+  await render(ui(three));
+  await advance(EVENTS.intervalMs + EVENTS.fadeMs / 2);
+  expect(screen.getByTestId("events-fade").props.pointerEvents).toBe("none");
+});
+
+test("a tap while a swipe is still gliding in opens the event arriving", async () => {
+  const onPick = jest.fn();
+  await render(ui(three, true, onPick));
+  await grant();
+  await act(async () => pan().onPanResponderMove!({} as never, gesture({ dx: -1000 })));
+  await release(-1000); // no settle yet: B is still gliding in
+  await act(async () => fireEvent.press(card()));
+  expect(onPick).toHaveBeenCalledWith(three[1]);
+});
