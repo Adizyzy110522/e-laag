@@ -100,7 +100,7 @@ export default function Home() {
   const { places, events, badges } = usePlaces();
   // The town badges as the owner set them in Dev: order, hidden ones left out, logos.
   const badgeRow = useMemo(() => badgeAreas(areas, badges), [badges]);
-  // Events on today, or (when nothing is on) the ones coming up in the next 30 days. The day is
+  // The banner's events: on today, then coming up, then ended ones Dev kept there. The day is
   // looked at again whenever Home is shown, so a new day is picked up; fresh events from the
   // backend are picked up straight away.
   const [day, setDay] = useState(() => dateKey(new Date()));
@@ -694,7 +694,7 @@ export default function Home() {
         </Pressable>
       </Animated.View>
 
-      {/* Events on today (or coming up): a banner that slideshows through them */}
+      {/* The events banner: today's, coming up, then any ended ones Dev kept */}
       {showEvents && (
         <View
           testID="events-wrap"

@@ -14,9 +14,26 @@ import { Button, ErrorText, Field } from "../../src/components/ui";
 import { emptyEventForm, eventToForm, formToInput, outOfRangeActivities, type EventForm } from "../../src/eventForm";
 import { useSession } from "../../src/session";
 import { shrinkPhoto, uploadAll } from "../../src/upload";
-import { spacing, type, useTheme } from "../../src/theme";
+import { radius, spacing, type, useTheme } from "../../src/theme";
 
 const AREA_OPTIONS = AREAS.map((a) => ({ value: a.id, label: a.name }));
+
+// An on/off chip, the same look as the Badges screen's SHOWN / HIDDEN: filled red while on.
+function ToggleChip({ testID, on, label, a11y, onPress }: { testID: string; on: boolean; label: string; a11y: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="switch"
+      accessibilityLabel={a11y}
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={{ paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm, borderWidth: 1, borderColor: on ? t.accent : t.border, backgroundColor: on ? t.accent : "transparent" }}
+    >
+      <Text style={[type.caption, { color: on ? t.onAccent : t.textSecondary }]}>{label}</Text>
+    </Pressable>
+  );
+}
 // Row keys differ every time a form is made, so compare what would be saved instead.
 const same = (a: EventForm, b: EventForm) => JSON.stringify(formToInput(a)) === JSON.stringify(formToInput(b));
 const isOnline = (uri: string) => uri.startsWith("https://");
@@ -237,6 +254,25 @@ export default function EventEditor() {
             <DateField testID="date-start" label="Starts *" value={form.start} onChange={(v) => set("start", v)} error={err("start")} />
             <DateField testID="date-end" label="Ends *" value={form.end} onChange={(v) => set("end", v)} error={err("end")} />
           </View>
+          {/* Whether it's on E-Laag's Home banner; it stays on All events and its town's page either way */}
+          <Section label="Home banner" hint="Leaves the banner the day after it ends, unless kept.">
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+              <ToggleChip
+                testID="banner-shown"
+                on={!form.bannerHidden}
+                label={form.bannerHidden ? "HIDDEN" : "SHOWN"}
+                a11y="Show on E-Laag's Home banner"
+                onPress={() => set("bannerHidden", !form.bannerHidden)}
+              />
+              <ToggleChip
+                testID="banner-keep"
+                on={form.bannerKeep}
+                label="KEEP AFTER IT ENDS"
+                a11y="Keep on the banner after it ends"
+                onPress={() => set("bannerKeep", !form.bannerKeep)}
+              />
+            </View>
+          </Section>
           <Field
             testID="field-details"
             label="Details"

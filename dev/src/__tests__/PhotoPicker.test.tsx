@@ -54,13 +54,91 @@ describe("photos", () => {
     expect(screen.queryByText(/couldn't/i)).toBeNull();
   });
 
-  it("a photo can be made the cover or removed", async () => {
+  it("double-tap makes a photo the cover", async () => {
     await show(["file:///a.jpg", "file:///b.jpg", "file:///c.jpg"]);
     expect(screen.getByText("COVER")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("photo-cover-2"));
+    await fireEvent.press(screen.getByTestId("photo-2"));
+    await fireEvent.press(screen.getByTestId("photo-2"));
     expect(latest).toEqual(["file:///c.jpg", "file:///a.jpg", "file:///b.jpg"]);
-    await fireEvent.press(screen.getByTestId("photo-remove-1"));
-    expect(latest).toEqual(["file:///c.jpg", "file:///b.jpg"]);
+  });
+
+  it("one tap does nothing outside selection", async () => {
+    await show(["file:///a.jpg", "file:///b.jpg"]);
+    await fireEvent.press(screen.getByTestId("photo-1"));
+    expect(latest).toEqual(["file:///a.jpg", "file:///b.jpg"]);
+    expect(screen.queryByTestId("photos-bar")).toBeNull();
+  });
+
+  it("hold selects; the bar counts; a tap toggles more", async () => {
+    await show(["file:///a.jpg", "file:///b.jpg", "file:///c.jpg"]);
+    await fireEvent(screen.getByTestId("photo-1"), "longPress");
+    expect(screen.getByTestId("photo-check-1")).toBeTruthy();
+    expect(screen.getByTestId("photos-count")).toHaveTextContent("1 SELECTED");
+    await fireEvent.press(screen.getByTestId("photo-2"));
+    expect(screen.getByTestId("photos-count")).toHaveTextContent("2 SELECTED");
+    await fireEvent.press(screen.getByTestId("photo-1"));
+    expect(screen.getByTestId("photos-count")).toHaveTextContent("1 SELECTED");
+    expect(screen.queryByTestId("photo-check-1")).toBeNull();
+  });
+
+  it("remove deletes the selected photos and clears the selection", async () => {
+    await show(["file:///a.jpg", "file:///b.jpg", "file:///c.jpg"]);
+    await fireEvent(screen.getByTestId("photo-0"), "longPress");
+    await fireEvent.press(screen.getByTestId("photo-2"));
+    await fireEvent.press(screen.getByTestId("photos-remove"));
+    expect(latest).toEqual(["file:///b.jpg"]);
+    expect(screen.queryByTestId("photos-bar")).toBeNull();
+  });
+
+  it("cancel clears the selection and removes nothing", async () => {
+    await show(["file:///a.jpg", "file:///b.jpg"]);
+    await fireEvent(screen.getByTestId("photo-0"), "longPress");
+    await fireEvent.press(screen.getByTestId("photos-cancel"));
+    expect(latest).toEqual(["file:///a.jpg", "file:///b.jpg"]);
+    expect(screen.queryByTestId("photos-bar")).toBeNull();
+  });
+
+  it("a double-tap while selecting toggles, never sets a cover", async () => {
+    await show(["file:///a.jpg", "file:///b.jpg", "file:///c.jpg"]);
+    await fireEvent(screen.getByTestId("photo-1"), "longPress");
+    await fireEvent.press(screen.getByTestId("photo-2"));
+    await fireEvent.press(screen.getByTestId("photo-2"));
+    expect(latest).toEqual(["file:///a.jpg", "file:///b.jpg", "file:///c.jpg"]);
+    expect(screen.getByTestId("photos-count")).toHaveTextContent("1 SELECTED");
+  });
+
+  it("the selection clears when the photos change from outside", async () => {
+    picker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ uri: "content://gallery/1" }] } as never);
+    await show(["file:///a.jpg", "file:///b.jpg"]);
+    await fireEvent(screen.getByTestId("photo-0"), "longPress");
+    await fireEvent.press(screen.getByTestId("photo-add-gallery"));
+    await waitFor(() => expect(latest).toHaveLength(3));
+    expect(screen.queryByTestId("photos-bar")).toBeNull();
+  });
+
+  it("a hint explains the gestures, and hides while selecting", async () => {
+    await show(["file:///a.jpg", "file:///b.jpg"]);
+    expect(screen.getByTestId("photos-hint")).toHaveTextContent("Double-tap for cover · hold to select");
+    await fireEvent(screen.getByTestId("photo-0"), "longPress");
+    expect(screen.queryByTestId("photos-hint")).toBeNull();
+  });
+
+  it("with one photo the hint only mentions holding", async () => {
+    await show(["file:///a.jpg"]);
+    expect(screen.getByTestId("photos-hint")).toHaveTextContent("Hold to select");
+  });
+
+  it("no hint without photos", async () => {
+    await show([]);
+    expect(screen.queryByTestId("photos-hint")).toBeNull();
+  });
+
+  it("screen readers can make a cover or select", async () => {
+    await show(["file:///a.jpg", "file:///b.jpg"]);
+    const photo = screen.getByTestId("photo-1");
+    expect(photo.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(["cover", "select"]);
+    await fireEvent(photo, "accessibilityAction", { nativeEvent: { actionName: "cover" } });
+    expect(latest).toEqual(["file:///b.jpg", "file:///a.jpg"]);
   });
 
   it("a photo that can't be copied says so", async () => {
@@ -92,7 +170,8 @@ describe("photos", () => {
     await show(["file:///a.jpg", "file:///b.jpg"]);
     await fireEvent.press(screen.getByTestId("photo-add-gallery"));
     await waitFor(() => expect(spy).toHaveBeenCalled());
-    await fireEvent.press(screen.getByTestId("photo-remove-0"));
+    await fireEvent(screen.getByTestId("photo-0"), "longPress");
+    await fireEvent.press(screen.getByTestId("photos-remove"));
     await act(async () => finish("file:///docs/photos/new.jpg"));
     await waitFor(() => expect(latest).toEqual(["file:///b.jpg", "file:///docs/photos/new.jpg"]));
     spy.mockRestore();

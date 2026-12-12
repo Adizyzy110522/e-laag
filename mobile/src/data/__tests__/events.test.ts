@@ -55,21 +55,51 @@ test("eventsToday keeps input order and handles a one-day event", () => {
   expect(eventsToday([a, b], at(2026, 12, 15)).map((x) => x.id)).toEqual(["a", "b"]);
 });
 
-test("homeEvents shows today's events when any are on, even with some coming up", () => {
-  const on = ev({ id: "on" });
-  const soon = ev({ id: "soon", start: "2026-12-14", end: "2026-12-15" });
-  expect(homeEvents([soon, on], at(2026, 12, 12)).map((x) => x.id)).toEqual(["on"]);
+// ---- the Home banner: today's, then coming up, then ended ones Dev kept ----
+describe("homeEvents", () => {
+  const now = at(2026, 12, 13);
+  const ids = (xs: Event[]) => xs.map((x) => x.id);
+  const onA = ev({ id: "onA", start: "2026-12-12", end: "2026-12-13" });
+  const onB = ev({ id: "onB", start: "2026-12-01", end: "2026-12-31" });
+  const soon = ev({ id: "soon", start: "2026-12-20", end: "2026-12-21" });
+  const far = ev({ id: "far", start: "2027-06-01", end: "2027-06-02" }); // months away
+  const endedOld = ev({ id: "endedOld", start: "2026-10-01", end: "2026-10-02", bannerKeep: true });
+  const endedNew = ev({ id: "endedNew", start: "2026-12-05", end: "2026-12-12", bannerKeep: true });
+
+  test("today's first (as given), then coming up soonest first however far, then kept ended ones, latest first", () => {
+    expect(ids(homeEvents([far, endedOld, soon, onB, endedNew, onA], now))).toEqual(["onB", "onA", "soon", "far", "endedNew", "endedOld"]);
+  });
+
+  test("an ended event leaves on its own unless Dev keeps it", () => {
+    const gone = ev({ id: "gone", start: "2026-12-05", end: "2026-12-12" });
+    expect(ids(homeEvents([gone, onA], now))).toEqual(["onA"]);
+  });
+
+  test("a hidden event never shows, even when it's also kept", () => {
+    const hidden = ev({ id: "hidden", start: "2026-12-12", end: "2026-12-13", bannerHidden: true });
+    const both = ev({ id: "both", start: "2026-12-05", end: "2026-12-12", bannerHidden: true, bannerKeep: true });
+    const hiddenSoon = ev({ id: "hs", start: "2026-12-20", end: "2026-12-21", bannerHidden: true });
+    expect(homeEvents([hidden, both, hiddenSoon], now)).toEqual([]);
+  });
+
+  test("last night's activity still running keeps yesterday's event on today, not ended", () => {
+    const late = ev({
+      id: "late",
+      start: "2026-12-12",
+      end: "2026-12-12",
+      activities: [act({ date: "2026-12-12", time: "20:00", endTime: "02:00" })],
+    });
+    expect(ids(homeEvents([late, soon], at(2026, 12, 13, 1)))).toEqual(["late", "soon"]);
+    expect(cardLabel(late, at(2026, 12, 13, 1))).toBe("Happening today");
+  });
 });
 
-test("homeEvents falls back to events starting within 30 days, soonest first", () => {
-  const later = ev({ id: "later", start: "2027-01-05", end: "2027-01-14" });
-  const sooner = ev({ id: "sooner", start: "2026-12-20", end: "2026-12-20" });
-  const tooFar = ev({ id: "far", start: "2027-01-12", end: "2027-01-13" }); // 31 days on
-  const ended = ev({ id: "ended", start: "2026-11-01", end: "2026-11-02" });
-  const now = at(2026, 12, 12);
-  expect(homeEvents([later, tooFar, ended, sooner], now).map((x) => x.id)).toEqual(["sooner", "later"]);
-  expect(homeEvents([ev({ id: "edge", start: "2027-01-11", end: "2027-01-11" })], now).map((x) => x.id)).toEqual(["edge"]); // day 30
-  expect(homeEvents([tooFar, ended], now)).toEqual([]);
+test("a kept ended event reads 'Ended' with its dates", () => {
+  const now = at(2026, 12, 14);
+  const e = ev({ start: "2026-12-12", end: "2026-12-13", bannerKeep: true });
+  expect(cardLabel(e, now)).toBe("Ended · Dec 13");
+  expect(cardWhen(e, now)).toBe("Dec 12 – Dec 13");
+  expect(areaEventLabel(e, now)).toBe("Ended · Dec 12 – Dec 13");
 });
 
 test("cardLabel and cardWhen: on today vs coming up", () => {
@@ -127,6 +157,13 @@ describe("allEvents", () => {
     const r = allEvents([onA, ended], "ended", now);
     expect(r.first).toBeNull();
     expect(ids(r.onNow)).toEqual(["onA"]);
+  });
+
+  test("a kept ended event tapped on the banner is pinned first; a hidden one isn't", () => {
+    const kept = ev({ id: "kept", start: "2026-11-01", end: "2026-11-02", bannerKeep: true });
+    expect(allEvents([onA, kept], "kept", now).first?.id).toBe("kept");
+    const hiddenKept = { ...kept, bannerHidden: true };
+    expect(allEvents([onA, hiddenKept], "kept", now).first).toBeNull();
   });
 });
 

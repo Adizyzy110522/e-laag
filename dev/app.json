@@ -19,6 +19,12 @@
       "expo-sqlite",
       "@react-native-community/datetimepicker",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "E-laag: Dev shows where you are on the map. Your location is never saved."
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "E-laag: Dev opens your photos so you can add pictures of a place.",

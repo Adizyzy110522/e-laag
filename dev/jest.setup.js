@@ -75,9 +75,13 @@ jest.mock("@maplibre/maplibre-react-native", () => {
   let features = [];
   let lastQuery = null;
   let zoom = 15;
+  let bounds = [124.7, 10.3, 124.9, 10.5];
+  const camera = { easeTo: jest.fn(), flyTo: jest.fn(), jumpTo: jest.fn(), zoomTo: jest.fn() };
   const Map = React.forwardRef((props, ref) => {
     React.useImperativeHandle(ref, () => ({
       getZoom: async () => zoom,
+      getBounds: async () => bounds,
+      getCenter: async () => [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2],
       queryRenderedFeatures: async (...args) => {
         lastQuery = args;
         return features;
@@ -85,11 +89,21 @@ jest.mock("@maplibre/maplibre-react-native", () => {
     }));
     return React.createElement(View, { testID: "map", ...props });
   });
+  const Camera = React.forwardRef((props, ref) => {
+    React.useImperativeHandle(ref, () => camera);
+    return React.createElement(View, props);
+  });
   const Plain = (props) => React.createElement(View, props);
+  // Layers show up by their id, so a test can find "me-dot" and read its paint.
+  const Layer = (props) => React.createElement(View, { testID: props.id, ...props });
   return {
     Map,
-    Camera: Plain,
+    Camera,
     Marker: Plain,
+    GeoJSONSource: Plain,
+    Layer,
+    __camera: camera,
+    __setBounds: (b) => (bounds = b),
     __setFeatures: (f) => (features = f),
     __lastQuery: () => lastQuery,
     __setZoom: (z) => (zoom = z),
@@ -127,3 +141,15 @@ jest.mock("expo-image-manipulator", () => {
 
 // expo/fetch is only used to hand the real client a fetch; tests give it their own.
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
+
+// The phone's location: refused unless a test says otherwise, so the map shows no "me" dot.
+jest.mock("expo-location", () => {
+  const remove = jest.fn();
+  return {
+    Accuracy: { High: 4 },
+    requestForegroundPermissionsAsync: jest.fn(async () => ({ status: "denied", granted: false, canAskAgain: true })),
+    getLastKnownPositionAsync: jest.fn(async () => null),
+    watchPositionAsync: jest.fn(async () => ({ remove })),
+    __remove: remove,
+  };
+});

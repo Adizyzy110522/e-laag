@@ -37,28 +37,34 @@ export function dayText(iso: string): string {
 export const rangeText = (start: string, end: string) =>
   start === end ? dayText(start) : `${dayText(start)} – ${dayText(end)}`;
 
-/** How far ahead Home looks for upcoming events when nothing is on today. */
-export const UPCOMING_DAYS = 30;
-
-/**
- * The events Home's card shows: today's, if any are on. Otherwise the ones starting within the
- * next 30 days, soonest first, so a fiesta planned for next month still reaches people.
- */
-export function homeEvents(events: Event[], now: Date): Event[] {
-  const on = eventsToday(events, now);
-  if (on.length) return on;
-  const today = dateKey(now);
-  const last = dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + UPCOMING_DAYS));
-  return events.filter((e) => e.start > today && e.start <= last).sort((a, b) => a.start.localeCompare(b.start));
-}
-
 const notStarted = (e: Event, now: Date) => e.start > dateKey(now);
 
-/** The card's small label: "Happening today", or "Coming up · Jan 5" before the event starts. */
-export const cardLabel = (e: Event, now: Date) => (notStarted(e, now) ? `Coming up · ${dayText(e.start)}` : "Happening today");
+/** True for an ended event Dev kept on the banner (and didn't hide). */
+const keptAfterEnd = (e: Event) => e.bannerKeep === true && e.bannerHidden !== true;
 
-/** The card's when: "Until Dec 14" while it's on, or its dates ("Jan 5 – Jan 14") before it starts. */
-export const cardWhen = (e: Event, now: Date) => (notStarted(e, now) ? rangeText(e.start, e.end) : eventWhen(e, now));
+/**
+ * The events Home's banner shows, in order: the ones on today (as given), then the ones coming
+ * up (soonest first, however far ahead), then ended ones Dev chose to keep (latest ended first).
+ * Dev can hide any event from the banner; an ended one leaves on its own unless kept.
+ */
+export function homeEvents(events: Event[], now: Date): Event[] {
+  const shown = events.filter((e) => e.bannerHidden !== true);
+  const ended = shown.filter((e) => eventHasEnded(e, now));
+  const live = shown.filter((e) => !ended.includes(e));
+  return [
+    ...live.filter((e) => !notStarted(e, now)),
+    ...live.filter((e) => notStarted(e, now)).sort((a, b) => a.start.localeCompare(b.start)),
+    ...ended.filter(keptAfterEnd).sort((a, b) => b.end.localeCompare(a.end)),
+  ];
+}
+
+/** The card's small label: "Happening today", "Coming up · Jan 5" before it starts, or "Ended · Dec 13" after. */
+export const cardLabel = (e: Event, now: Date) =>
+  eventHasEnded(e, now) ? `Ended · ${dayText(e.end)}` : notStarted(e, now) ? `Coming up · ${dayText(e.start)}` : "Happening today";
+
+/** The card's when: "Until Dec 14" while it's on, otherwise its dates ("Jan 5 – Jan 14"). */
+export const cardWhen = (e: Event, now: Date) =>
+  notStarted(e, now) || eventHasEnded(e, now) ? rangeText(e.start, e.end) : eventWhen(e, now);
 
 /**
  * The events an area's page lists: that town's events that haven't ended, the ones on now
@@ -70,13 +76,20 @@ export function areaEvents(events: Event[], areaId: string, now: Date): Event[] 
     .sort((a, b) => Number(notStarted(a, now)) - Number(notStarted(b, now)) || a.start.localeCompare(b.start));
 }
 
-/** An area page's event label: "On now · Until Dec 14", or "Coming up · Jan 5 – Jan 14". */
+/**
+ * An event card's label: "On now · Until Dec 14", "Coming up · Jan 5 – Jan 14", or (for a kept
+ * ended event pinned on All events) "Ended · Dec 12 – Dec 13".
+ */
 export const areaEventLabel = (e: Event, now: Date) =>
-  notStarted(e, now) ? `Coming up · ${rangeText(e.start, e.end)}` : `On now · ${eventWhen(e, now)}`;
+  eventHasEnded(e, now)
+    ? `Ended · ${rangeText(e.start, e.end)}`
+    : notStarted(e, now)
+      ? `Coming up · ${rangeText(e.start, e.end)}`
+      : `On now · ${eventWhen(e, now)}`;
 
 /**
  * The All events page's list: the event the Home banner was showing pinned first (when it's
- * still there and hasn't ended), then the rest on now, then the rest coming up by start date.
+ * still there and hasn't ended, or Dev kept it on the banner after it ended), then the rest on now, then the rest coming up by start date.
  * Ended events are left out, and the pinned one isn't repeated below.
  */
 export function allEvents(
@@ -85,7 +98,8 @@ export function allEvents(
   now: Date,
 ): { first: Event | null; onNow: Event[]; comingUp: Event[] } {
   const live = events.filter((e) => !eventHasEnded(e, now));
-  const first = live.find((e) => e.id === firstId) ?? null;
+  // The banner's event, even an ended one Dev kept there, so the tap always lands on it
+  const first = events.find((e) => e.id === firstId && (live.includes(e) || keptAfterEnd(e))) ?? null;
   const rest = live.filter((e) => e !== first);
   return {
     first,

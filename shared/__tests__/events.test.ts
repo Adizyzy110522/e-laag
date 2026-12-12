@@ -110,3 +110,25 @@ describe("eventDays", () => {
     expect(eventDays("2026-12-30", "2027-01-02")).toEqual(["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
   });
 });
+
+// Dev's Home banner settings: optional, only ever stored when on
+describe("validateEvent banner settings", () => {
+  const ok = (input: unknown) => {
+    const r = validateEvent(input);
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    return r.event;
+  };
+  it("keeps a setting that's on", () => {
+    expect(ok({ ...base, bannerHidden: true }).bannerHidden).toBe(true);
+    expect(ok({ ...base, bannerKeep: true }).bannerKeep).toBe(true);
+  });
+  it("leaves out a setting that's off or missing, so older events stay exactly as they were", () => {
+    const e = ok({ ...base, bannerHidden: false });
+    expect("bannerHidden" in e).toBe(false);
+    expect("bannerKeep" in e).toBe(false);
+  });
+  it("refuses anything that isn't on or off", () => {
+    expect(errorsOf({ ...base, bannerHidden: "yes" })).toEqual({ bannerHidden: "Must be on or off." });
+    expect(errorsOf({ ...base, bannerKeep: 1 })).toEqual({ bannerKeep: "Must be on or off." });
+  });
+});
