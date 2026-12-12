@@ -1,11 +1,13 @@
 // E-Laag's API. Anyone can read places; only the signed-in owner can change them.
 // Routing is a plain table of "METHOD path" → handler, to keep the Worker tiny.
+import { validateInquiry } from "../../shared/inquiries";
 import { validatePlace, type PlaceInput } from "../../shared/places";
 import { checkToken, makeToken, verifyPassword } from "./auth";
 import { newPlaceId } from "./ids";
 
 export interface Env {
   DB: D1Database;
+  PHOTOS: R2Bucket;
   TOKEN_SECRET: string;
   OWNER_PASSWORD_HASH: string;
 }
@@ -175,14 +177,11 @@ route("PUT", "/v1/places/:id", async (req, env, { id }) => {
   if ("error" in read) return read.error;
 
   const { place } = read;
-  // Dev v1 has no photo editing, so its edits leave `images` out. Keep the place's current
-  // photos then, instead of wiping them. Sending `images` (even []) replaces them on purpose.
-  if (!read.sentImages) {
-    const row = await env.DB.prepare("SELECT data FROM places WHERE id = ?").bind(id).first<{ data: string }>();
-    if (!row) return json({ error: "not_found" }, 404);
-    const current = JSON.parse(row.data) as { images?: unknown };
-    place.images = Array.isArray(current.images) ? (current.images as string[]) : [];
-  }
+  const before = await imagesOf(env.DB, id);
+  if (before === null) return json({ error: "not_found" }, 404);
+  // An edit that leaves `images` out keeps the place's current photos instead of wiping them.
+  // Sending `images` (even []) replaces them on purpose.
+  if (!read.sentImages) place.images = before;
   const [updated, , v] = await env.DB.batch([
     env.DB.prepare("UPDATE places SET area_id = ?, data = ?, updated_at = ? WHERE id = ?").bind(
       place.areaId,
@@ -194,6 +193,9 @@ route("PUT", "/v1/places/:id", async (req, env, { id }) => {
     selectVersion(env.DB),
   ]);
   if (updated.meta.changes !== 1) return json({ error: "not_found" }, 404);
+  const origin = new URL(req.url).origin;
+  const kept = new Set(ownPhotoKeys(place.images, origin));
+  await forgetPhotos(env, ownPhotoKeys(before, origin).filter((k) => !kept.has(k)));
   return json({ version: versionOf(v), place: { id, ...place } });
 });
 
@@ -201,13 +203,193 @@ route("DELETE", "/v1/places/:id", async (req, env, { id }) => {
   const denied = await denyUnlessOwner(req, env);
   if (denied) return denied;
 
+  const before = (await imagesOf(env.DB, id)) ?? [];
   const [deleted, , v] = await env.DB.batch([
     env.DB.prepare("DELETE FROM places WHERE id = ?").bind(id),
     bumpIfChanged(env.DB),
     selectVersion(env.DB),
   ]);
   if (deleted.meta.changes !== 1) return json({ error: "not_found" }, 404);
+  await forgetPhotos(env, ownPhotoKeys(before, new URL(req.url).origin));
   return json({ version: versionOf(v) });
+});
+
+// --- Photos ---
+// The owner uploads JPEGs from Dev; anyone can view them. The bucket itself stays private.
+
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+const PHOTO_KEY = /^\d{13}-[a-z0-9]{8}\.jpg$/;
+
+// A place's current photo list, or null if there's no such place.
+async function imagesOf(db: D1Database, id: string): Promise<string[] | null> {
+  const row = await db.prepare("SELECT data FROM places WHERE id = ?").bind(id).first<{ data: string }>();
+  if (!row) return null;
+  const images = (JSON.parse(row.data) as { images?: unknown }).images;
+  return Array.isArray(images) ? images.filter((u): u is string => typeof u === "string") : [];
+}
+
+// The keys of the photos in `urls` that live in our bucket. Anything else (sample picsum
+// pictures, links elsewhere) is never ours to delete.
+export function ownPhotoKeys(urls: string[], origin: string): string[] {
+  const prefix = `${origin}/v1/photos/`;
+  return urls.filter((u) => u.startsWith(prefix)).map((u) => u.slice(prefix.length)).filter((k) => PHOTO_KEY.test(k));
+}
+
+// Deletes photos nobody uses any more. A failure only leaves a stray file behind, so it never
+// fails the change the owner just made.
+async function forgetPhotos(env: Env, keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  try {
+    await env.PHOTOS.delete(keys);
+  } catch (e) {
+    console.error("Couldn't delete old photos", keys, e);
+  }
+}
+
+route("POST", "/v1/photos", async (req, env) => {
+  const denied = await denyUnlessOwner(req, env);
+  if (denied) return denied;
+  // Trust the bytes, not the headers: measure the body and check the JPEG signature.
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.byteLength > MAX_PHOTO_BYTES) return json({ error: "too_large" }, 413);
+  if (bytes.byteLength < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+    return json({ error: "not_jpeg" }, 400);
+  }
+  const key = `${Date.now()}-${randomTag(8)}.jpg`;
+  await env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: "image/jpeg" } });
+  return json({ url: `${new URL(req.url).origin}/v1/photos/${key}` }, 201);
+});
+
+// A photo's key never changes and is never reused, so phones and Cloudflare may cache it forever.
+route("GET", "/v1/photos/:key", async (_req, env, { key }) => {
+  if (!PHOTO_KEY.test(key)) return json({ error: "not_found" }, 404);
+  const photo = await env.PHOTOS.get(key);
+  if (!photo) return json({ error: "not_found" }, 404);
+  return new Response(photo.body, {
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable" },
+  });
+});
+
+// --- Inquiries ---
+// Anyone can send one (E-Laag's Report screen, later Overseer); only the owner can read them.
+
+// Send limits: 5 per connection per hour, and 500 a day from everyone together, so a flood
+// can't eat the free D1 allowance. The send log is kept for a day.
+const SENDS_PER_IP = 5;
+const SEND_WINDOW_MS = 60 * 60 * 1000;
+const SENDS_PER_DAY = 500;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type InquiryRow = {
+  id: string;
+  source: string;
+  kind: string;
+  place_id: string | null;
+  name: string;
+  message: string;
+  sent_at: number;
+  done: number;
+};
+
+// A database row in the shape the apps use.
+const inquiryJson = (r: InquiryRow) => ({
+  id: r.id,
+  source: r.source,
+  kind: r.kind,
+  ...(r.place_id ? { placeId: r.place_id } : {}),
+  name: r.name,
+  message: r.message,
+  sentAt: new Date(r.sent_at).toISOString(),
+  done: r.done === 1,
+});
+
+const randomTag = (n: number) => {
+  const abc = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  return Array.from(bytes, (b) => abc[b % abc.length]).join("");
+};
+
+route("POST", "/v1/inquiries", async (req, env) => {
+  const body = await readJson(req);
+  if (body === null) return json({ error: "bad_request" }, 400);
+  const check = validateInquiry(body);
+  if (!check.ok) return json({ error: "invalid", errors: check.errors }, 400);
+
+  const ip = req.headers.get("CF-Connecting-IP") ?? "local";
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10); // the UTC day, e.g. "2026-12-12"
+  // Tidy up, then claim a send in one statement (like the sign-in limit), so a burst of
+  // requests at the same moment can't all slip under the limits. The daily total is one
+  // counter row, so even a refused send only reads a handful of rows.
+  const [, , claim] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM inquiry_sends WHERE at < ?").bind(now - DAY_MS),
+    env.DB.prepare("DELETE FROM inquiry_days WHERE day < ?").bind(day),
+    env.DB.prepare(
+      `INSERT INTO inquiry_sends (ip, at) SELECT ?1, ?2
+       WHERE (SELECT COUNT(*) FROM inquiry_sends WHERE ip = ?1 AND at > ?3) < ?4
+         AND COALESCE((SELECT n FROM inquiry_days WHERE day = ?5), 0) < ?6`,
+    ).bind(ip, now, now - SEND_WINDOW_MS, SENDS_PER_IP, day, SENDS_PER_DAY),
+    // Count the send only if the claim just above went in.
+    env.DB.prepare(
+      `INSERT INTO inquiry_days (day, n) SELECT ?, 1 WHERE changes() = 1
+       ON CONFLICT (day) DO UPDATE SET n = n + 1`,
+    ).bind(day),
+  ]);
+  if (claim.meta.changes !== 1) {
+    // If this connection used its 5, say when its oldest send ages out of the hour.
+    // Otherwise the daily total is full, and relief comes at the next UTC midnight.
+    const recent = await env.DB.prepare("SELECT at FROM inquiry_sends WHERE ip = ? AND at > ? ORDER BY at")
+      .bind(ip, now - SEND_WINDOW_MS)
+      .all<{ at: number }>();
+    const sends = recent.results;
+    const freeAt =
+      sends.length >= SENDS_PER_IP ? sends[sends.length - SENDS_PER_IP].at + SEND_WINDOW_MS : Date.parse(`${day}T00:00:00Z`) + DAY_MS;
+    const retryAfter = Math.max(1, Math.ceil((freeAt - now) / 1000));
+    const res = json({ error: "too_many", retryAfter }, 429);
+    res.headers.set("Retry-After", String(retryAfter));
+    return res;
+  }
+
+  const q = check.inquiry;
+  const row: InquiryRow = {
+    id: `inq-${now}-${randomTag(6)}`,
+    source: q.source,
+    kind: q.kind,
+    place_id: q.placeId ?? null,
+    name: q.name,
+    message: q.message,
+    sent_at: now,
+    done: 0,
+  };
+  await env.DB.prepare(
+    "INSERT INTO inquiries (id, source, kind, place_id, name, message, sent_at, done) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+  )
+    .bind(row.id, row.source, row.kind, row.place_id, row.name, row.message, row.sent_at)
+    .run();
+  return json({ inquiry: inquiryJson(row) }, 201);
+});
+
+// Up to 500 inquiries: open ones first (newest first), then done ones, so a burst of spam
+// can't push real open reports out of the list.
+route("GET", "/v1/inquiries", async (req, env) => {
+  const denied = await denyUnlessOwner(req, env);
+  if (denied) return denied;
+  const rows = await env.DB.prepare("SELECT * FROM inquiries ORDER BY done ASC, sent_at DESC, rowid DESC LIMIT 500").all<InquiryRow>();
+  return json({ inquiries: rows.results.map(inquiryJson) });
+});
+
+// Marks one inquiry done (or open again).
+route("PUT", "/v1/inquiries/:id", async (req, env, { id }) => {
+  const denied = await denyUnlessOwner(req, env);
+  if (denied) return denied;
+  const body = await readJson(req);
+  const done = (body as { done?: unknown } | null)?.done;
+  if (typeof done !== "boolean") return json({ error: "bad_request" }, 400);
+  const row = await env.DB.prepare("UPDATE inquiries SET done = ? WHERE id = ? RETURNING *")
+    .bind(done ? 1 : 0, id)
+    .first<InquiryRow>();
+  if (!row) return json({ error: "not_found" }, 404);
+  return json({ inquiry: inquiryJson(row) });
 });
 
 async function dispatch(req: Request, env: Env): Promise<Response> {
