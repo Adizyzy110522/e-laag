@@ -146,8 +146,10 @@ jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 jest.mock("expo-location", () => {
   const remove = jest.fn();
   return {
-    Accuracy: { High: 4 },
+    Accuracy: { High: 4, BestForNavigation: 6 },
     requestForegroundPermissionsAsync: jest.fn(async () => ({ status: "denied", granted: false, canAskAgain: true })),
+    getProviderStatusAsync: jest.fn(async () => ({ networkAvailable: true })),
+    enableNetworkProviderAsync: jest.fn(async () => {}),
     getLastKnownPositionAsync: jest.fn(async () => null),
     watchPositionAsync: jest.fn(async () => ({ remove })),
     __remove: remove,

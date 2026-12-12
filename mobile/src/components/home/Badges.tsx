@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Animated, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { fonts, useTheme } from "../../theme/brand";
 import type { Area } from "../../data/mock";
@@ -15,8 +15,10 @@ export const BADGES = {
  * The towns E-Laag covers, as small round badges in Home's top-left corner. Each shows the
  * town's municipal logo, or its initial in a Carmine circle until it has one. A few sit in a
  * row; once there are many they overlap like a stack. Display only: nothing to tap.
+ *
+ * `pop(i)`, when given, is badge i's own launch animation (Home's jump-up intro).
  */
-export function Badges({ areas }: { areas: Area[] }) {
+export function Badges({ areas, pop }: { areas: Area[]; pop?: (i: number) => object }) {
   const t = useTheme();
   if (!areas.length) return null;
   const stacked = areas.length >= BADGES.stackFrom;
@@ -28,24 +30,30 @@ export function Badges({ areas }: { areas: Area[] }) {
       style={s.row}
     >
       {areas.map((a, i) => (
-        <View
+        <Animated.View
           key={a.id}
-          testID={`badge-${a.id}`}
-          style={[
-            s.badge,
-            // logos are PNGs that may be see-through, so only the placeholder gets the Carmine fill
-            { backgroundColor: a.logo ? "transparent" : t.accent },
-            { marginLeft: i === 0 ? 0 : stacked ? -BADGES.overlap : BADGES.gap },
-            // stacked badges get a ring in the page colour, so each one reads apart from the next
-            stacked && { borderWidth: 2, borderColor: t.background },
-          ]}
+          testID={pop ? `top-pop-${i}` : undefined}
+          // the jump moves the whole badge, gap and all
+          style={pop?.(i)}
         >
-          {a.logo ? (
-            <Image testID={`badge-logo-${a.id}`} source={{ uri: a.logo }} contentFit="cover" style={StyleSheet.absoluteFill} />
-          ) : (
-            <Text style={[s.initial, { color: t.onAccent }]}>{a.name.charAt(0).toUpperCase()}</Text>
-          )}
-        </View>
+          <View
+            testID={`badge-${a.id}`}
+            style={[
+              s.badge,
+              // logos are PNGs that may be see-through, so only the placeholder gets the Carmine fill
+              { backgroundColor: a.logo ? "transparent" : t.accent },
+              { marginLeft: i === 0 ? 0 : stacked ? -BADGES.overlap : BADGES.gap },
+              // stacked badges get a ring in the page colour, so each one reads apart from the next
+              stacked && { borderWidth: 2, borderColor: t.background },
+            ]}
+          >
+            {a.logo ? (
+              <Image testID={`badge-logo-${a.id}`} source={{ uri: a.logo }} contentFit="cover" style={StyleSheet.absoluteFill} />
+            ) : (
+              <Text style={[s.initial, { color: t.onAccent }]}>{a.name.charAt(0).toUpperCase()}</Text>
+            )}
+          </View>
+        </Animated.View>
       ))}
     </View>
   );
