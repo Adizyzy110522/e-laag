@@ -236,6 +236,9 @@ export default function Editor() {
         <ScrollView
           testID="editor-scroll"
           scrollEnabled={!mapTouched}
+          // Stop at the edges instead of Android 12+'s stretch: stretching the page with the live
+          // map preview in it made the page blink on a real phone
+          overScrollMode="never"
           contentContainerStyle={{ padding: spacing.lg, paddingBottom: insets.bottom + spacing.xxl }}
           keyboardShouldPersistTaps="handled"
         >

@@ -3,17 +3,16 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
-import {
-  PlusJakartaSans_400Regular,
-  PlusJakartaSans_500Medium,
-  PlusJakartaSans_600SemiBold,
-  PlusJakartaSans_700Bold,
-} from "@expo-google-fonts/plus-jakarta-sans";
-import { LeagueGothic_400Regular } from "@expo-google-fonts/league-gothic";
-import { NotoSansJP_300Light } from "@expo-google-fonts/noto-sans-jp";
-import { NotoSerifJP_400Regular } from "@expo-google-fonts/noto-serif-jp";
+// Each weight comes from its own folder: a font package's main entry would bundle every weight
+import { PlusJakartaSans_400Regular } from "@expo-google-fonts/plus-jakarta-sans/400Regular";
+import { PlusJakartaSans_500Medium } from "@expo-google-fonts/plus-jakarta-sans/500Medium";
+import { PlusJakartaSans_600SemiBold } from "@expo-google-fonts/plus-jakarta-sans/600SemiBold";
+import { PlusJakartaSans_700Bold } from "@expo-google-fonts/plus-jakarta-sans/700Bold";
+import { LeagueGothic_400Regular } from "@expo-google-fonts/league-gothic/400Regular";
+import { NotoSansJP_300Light } from "@expo-google-fonts/noto-sans-jp/300Light";
 import { ThemeProvider, useTheme, useThemeMode } from "../src/theme/brand";
 import { PlacesProvider } from "../src/data/places";
+import { UpdatesProvider } from "../src/data/updates";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -42,7 +41,6 @@ export default function RootLayout() {
     PlusJakartaSans_700Bold,
     LeagueGothic_400Regular,
     NotoSansJP_300Light,
-    NotoSerifJP_400Regular,
   });
 
   useEffect(() => {
@@ -53,7 +51,10 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <PlacesProvider>
-        <Shell />
+        {/* Decides when to check for and download the owner's updates (Settings → Downloads) */}
+        <UpdatesProvider>
+          <Shell />
+        </UpdatesProvider>
       </PlacesProvider>
     </ThemeProvider>
   );

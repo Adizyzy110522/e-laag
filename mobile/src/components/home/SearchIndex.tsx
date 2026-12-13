@@ -5,35 +5,42 @@ import { fonts, type, useTheme } from "../../theme/brand";
 import { areas } from "../../data/mock";
 import { usePlaces } from "../../data/places";
 import { searchIndex } from "../../data/search";
+import { cardLabel } from "../../data/events";
 
 const PAD = 32;
 const ROW_H = 56;
 
 type Row =
   | { kind: "area"; id: string; name: string }
+  | { kind: "event"; id: string; name: string; sub: string }
   | { kind: "place"; id: string; name: string; sub: string };
 
-/** Live search index under the raised search bar: matching areas, then places. */
+/** Live search index under the raised search bar: matching areas, then events, then places. */
 export function SearchIndex({
   q,
   onPickArea,
   onPickPlace,
+  onPickEvent,
 }: {
   q: string;
   onPickArea: (areaId: string) => void;
   onPickPlace: (placeId: string) => void;
+  onPickEvent: (eventId: string) => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { places } = usePlaces();
+  const { places, events } = usePlaces();
   const rows = useMemo<Row[]>(() => {
-    const r = searchIndex(q, areas, places);
+    const now = new Date();
+    const r = searchIndex(q, areas, places, events, now);
     const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
     return [
       ...r.areas.map((a): Row => ({ kind: "area", id: a.id, name: a.name })),
+      // "Coming up · Jan 25 · Bato", like the banner's label
+      ...r.events.map((e): Row => ({ kind: "event", id: e.id, name: e.title, sub: `${cardLabel(e, now)} · ${areaName(e.areaId)}` })),
       ...r.places.map((p): Row => ({ kind: "place", id: p.id, name: p.name, sub: `${p.category} · ${areaName(p.areaId)}` })),
     ];
-  }, [q, places]);
+  }, [q, places, events]);
 
   return (
     <FlatList
@@ -51,7 +58,9 @@ export function SearchIndex({
           testID="search-row"
           accessibilityRole="button"
           accessibilityLabel={item.name}
-          onPress={() => (item.kind === "area" ? onPickArea(item.id) : onPickPlace(item.id))}
+          onPress={() =>
+            item.kind === "area" ? onPickArea(item.id) : item.kind === "event" ? onPickEvent(item.id) : onPickPlace(item.id)
+          }
           style={({ pressed }) => ({
             height: ROW_H,
             flexDirection: "row",
@@ -63,14 +72,14 @@ export function SearchIndex({
             <Text numberOfLines={1} style={{ fontFamily: fonts.semibold, fontSize: 15, color: t.text }}>
               {item.name}
             </Text>
-            {item.kind === "place" && (
+            {item.kind !== "area" && (
               <Text numberOfLines={1} style={{ fontFamily: fonts.body, fontSize: 12, color: t.textSecondary }}>
                 {item.sub}
               </Text>
             )}
           </View>
-          {item.kind === "area" && (
-            <Text style={[type.label, { color: t.textTertiary }]}>AREA</Text>
+          {item.kind !== "place" && (
+            <Text style={[type.label, { color: t.textTertiary }]}>{item.kind === "area" ? "AREA" : "EVENT"}</Text>
           )}
         </Pressable>
       )}

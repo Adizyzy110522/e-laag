@@ -64,6 +64,13 @@ describe("Place editor", () => {
     expect(screen.getByTestId("editor-scroll").props.scrollEnabled).toBe(true);
   });
 
+  // Android 12+ stretches a page pulled past its end; with the live map preview in it, the owner saw
+  // the page blink on a real phone. The editor stops at its edges instead of stretching.
+  it("the page doesn't stretch when pulled past its end", async () => {
+    await open("new");
+    expect(screen.getByTestId("editor-scroll").props.overScrollMode).toBe("never");
+  });
+
   it("new place: missing required fields show errors and send nothing", async () => {
     await open("new");
     await press("save");

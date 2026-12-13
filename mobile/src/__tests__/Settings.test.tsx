@@ -11,26 +11,19 @@ jest.mock("../theme/themeStorage", () => ({
   saveThemeMode: jest.fn(),
 }));
 
-// The offline download: a refresh spy, and a photo saver the test steps through by hand.
-const twoPlaces = [{ id: "a", images: ["1"] }, { id: "b", images: ["2"] }];
-const oneEvent = [{ id: "e", images: ["3"], activities: [] }];
-const someBadges = [
-  { areaId: "bato", shown: true, logo: "L1" },
-  { areaId: "matalom", shown: true },
-  { areaId: "hilongos", shown: false, logo: "L2" },
-];
-const mockRefresh = jest.fn(async (_force?: boolean) => ({ version: 2, places: twoPlaces, events: oneEvent, badges: someBadges }));
-let mockSaved: { places: unknown; events: unknown; logos: unknown } | null = null;
-jest.mock("../data/places", () => ({
-  usePlaces: () => ({ places: [], refresh: mockRefresh }),
-}));
-let mockStep: { progress: (d: number, t: number) => void; finish: (r: object) => void } | null = null;
-jest.mock("../data/offline", () => ({
-  saveAllPhotos: (places: unknown, _prefetch: unknown, progress: (d: number, t: number) => void, events: unknown, logos: unknown) => {
-    mockSaved = { places, events, logos };
-    return new Promise((finish) => (mockStep = { progress, finish }));
-  },
-}));
+// The Downloads section reads everything from the Updates layer; this stand-in records taps.
+let mockUpdates = {
+  settings: { auto: true, network: "wifi" as "wifi" | "mobile" | "both" },
+  setAuto: jest.fn(),
+  setNetwork: jest.fn(),
+  downloadAll: jest.fn(async () => {}),
+  status: "",
+  busy: false,
+  icon: "hidden",
+  progress: 0,
+  tapIcon: jest.fn(),
+};
+jest.mock("../data/updates", () => ({ useUpdates: () => mockUpdates }));
 
 // Navigation spies; each test can say whether there's a screen to go back to.
 const mockBack = jest.fn();
@@ -90,19 +83,36 @@ it("still shows the Settings title", () => {
   expect(screen.getByText("Settings")).toBeTruthy();
 });
 
-it("downloading refreshes places, shows photo progress, then says it's ready", async () => {
-  await act(async () => fireEvent.press(screen.getByText("DOWNLOAD FOR OFFLINE")));
-  expect(mockRefresh).toHaveBeenCalledWith(true);
-  // Only logos of badges that show are worth saving.
-  expect(mockSaved).toEqual({ places: twoPlaces, events: oneEvent, logos: ["L1"] });
-  await act(async () => mockStep!.progress(1, 2));
-  expect(screen.getByText("Saving photos 1/2…")).toBeTruthy();
-  await act(async () => mockStep!.finish({ saved: 2, failed: 0 }));
-  expect(screen.getByText("Ready for offline")).toBeTruthy();
+it("shows the DOWNLOADS label, the automatic switch, the three network choices and the button", () => {
+  expect(screen.getByText("DOWNLOADS")).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "Automatic downloads" })).toBeTruthy();
+  ["Wi-Fi only", "Mobile data", "Both"].forEach((l) => expect(screen.getByText(l)).toBeTruthy());
+  expect(screen.getByText("DOWNLOAD FOR OFFLINE")).toBeTruthy();
 });
 
-it("says how many photos couldn't be saved", async () => {
-  await act(async () => fireEvent.press(screen.getByText("DOWNLOAD FOR OFFLINE")));
-  await act(async () => mockStep!.finish({ saved: 1, failed: 1 }));
-  expect(screen.getByText("1 photo couldn't be saved. Try again with a better connection.")).toBeTruthy();
+it("the switch shows the saved choice and turns automatic downloads off", async () => {
+  const sw = screen.getByRole("switch", { name: "Automatic downloads" });
+  expect(sw.props.accessibilityState).toMatchObject({ checked: true });
+  await fireEvent.press(sw);
+  expect(mockUpdates.setAuto).toHaveBeenCalledWith(false);
+});
+
+it("tapping Both calls setNetwork('both')", async () => {
+  await fireEvent.press(screen.getByText("Both"));
+  expect(mockUpdates.setNetwork).toHaveBeenCalledWith("both");
+});
+
+it("the button calls downloadAll", async () => {
+  await fireEvent.press(screen.getByText("DOWNLOAD FOR OFFLINE"));
+  expect(mockUpdates.downloadAll).toHaveBeenCalled();
+});
+
+it("shows the status line from the Updates layer", async () => {
+  mockUpdates = { ...mockUpdates, status: "Saving photos 3/9…" };
+  await render(
+    <ThemeProvider>
+      <Settings />
+    </ThemeProvider>,
+  );
+  expect(screen.getByText("Saving photos 3/9…")).toBeTruthy();
 });

@@ -1,5 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AppState } from "react-native";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Place } from "./mock";
 import type { Event } from "../../../shared/events";
 import type { Badge } from "../../../shared/badges";
@@ -12,8 +11,6 @@ import { cleanBadges, cleanEventList, cleanPlaceList, fetchContent, fetchVersion
 const KEY = "elaag-content";
 // Where older versions of E-Laag kept places only, before there were events.
 const LEGACY_KEY = "elaag-places";
-// Coming back to the app re-checks the backend only if the last check is at least this old.
-const RECHECK_MS = 5 * 60_000;
 
 export type PlaceStore = {
   getItemSync(key: string): string | null;
@@ -32,8 +29,13 @@ type PlacesValue = {
   getPlace(id?: string): Place | undefined;
   getEvent(id?: string): Event | undefined;
   version: number;
-  // Resolves with the places and events as they stand after the check (fresh ones if any).
-  refresh(force?: boolean): Promise<Content>;
+  /** The backend's version number (a few bytes), or null when it can't be reached. Downloads nothing. */
+  checkVersion(): Promise<number | null>;
+  /**
+   * Downloads, saves and shows newer content if the backend has any. `ok` is false when the
+   * backend couldn't be reached or sent something broken; the app then keeps what it has.
+   */
+  applyUpdate(): Promise<{ content: Content; ok: boolean }>;
 };
 
 // Tidies anything that claims to be saved or downloaded content; null when it isn't.
@@ -62,18 +64,23 @@ const findIn =
   (id?: string) =>
     list.find((x) => x.id === id);
 
-const valueOf = (c: Content, refresh: PlacesValue["refresh"]): PlacesValue => ({
+type Actions = Pick<PlacesValue, "checkVersion" | "applyUpdate">;
+
+const valueOf = (c: Content, actions: Actions): PlacesValue => ({
   places: c.places,
   events: c.events,
   badges: c.badges,
   getPlace: findIn(c.places),
   getEvent: findIn(c.events),
   version: c.version,
-  refresh,
+  ...actions,
 });
 
 // Used when a screen is shown without the provider (mostly in tests): just the built-in content.
-const fallback: PlacesValue = valueOf(snapshot, async () => snapshot);
+const fallback: PlacesValue = valueOf(snapshot, {
+  checkVersion: async () => null,
+  applyUpdate: async () => ({ content: snapshot, ok: true }),
+});
 
 const PlacesContext = createContext<PlacesValue>(fallback);
 
@@ -120,65 +127,59 @@ function startingContent(store: PlaceStore): Content {
   return snapshot;
 }
 
+// Holds the places, events and badges. It never goes to the network by itself: the Updates
+// layer decides when to check and when downloading is allowed (see updates.tsx).
 export function PlacesProvider({
   children,
   store = realStore,
   fetchers = realFetchers,
-  now = Date.now,
 }: {
   children: ReactNode;
   store?: PlaceStore;
   fetchers?: PlaceFetchers;
-  now?: () => number;
 }) {
   const [content, setContent] = useState<Content>(() => startingContent(store));
   const current = useRef(content);
-  const running = useRef<Promise<Content> | null>(null);
-  const lastCheck = useRef<number | null>(null);
+  const running = useRef<Promise<{ content: Content; ok: boolean }> | null>(null);
 
-  // Asks the backend for its version and downloads places and events only when they changed. Only one
-  // check runs at a time; a second caller just waits for the first. Failures stay quiet and
-  // the app keeps what it has.
-  const refresh = useCallback(
-    (force = false): Promise<Content> => {
-      if (running.current) return running.current;
-      if (!force && lastCheck.current !== null && now() - lastCheck.current < RECHECK_MS) {
-        return Promise.resolve(current.current);
+  const checkVersion = useCallback(async (): Promise<number | null> => {
+    try {
+      return await fetchers.fetchVersion();
+    } catch {
+      return null;
+    }
+  }, [fetchers]);
+
+  // Asks the backend for its version and downloads places and events only when they changed.
+  // Only one runs at a time; a second caller just waits for the first. On failure the app keeps
+  // what it has.
+  const applyUpdate = useCallback((): Promise<{ content: Content; ok: boolean }> => {
+    if (running.current) return running.current;
+    const job = (async () => {
+      try {
+        const version = await fetchers.fetchVersion();
+        if (version <= current.current.version) return { content: current.current, ok: true };
+        const fresh = cleanContent(await fetchers.fetchContent());
+        if (!fresh) return { content: current.current, ok: false };
+        store.setItemSync(KEY, JSON.stringify(fresh));
+        current.current = fresh;
+        setContent(fresh);
+        return { content: fresh, ok: true };
+      } catch {
+        // Offline or the backend is busy: keep what we have.
+        return { content: current.current, ok: false };
+      } finally {
+        running.current = null;
       }
-      lastCheck.current = now();
-      const job = (async () => {
-        try {
-          const version = await fetchers.fetchVersion();
-          if (version <= current.current.version) return current.current;
-          const fresh = cleanContent(await fetchers.fetchContent());
-          if (!fresh) return current.current;
-          store.setItemSync(KEY, JSON.stringify(fresh));
-          current.current = fresh;
-          setContent(fresh);
-          return fresh;
-        } catch {
-          // Offline or the backend is busy: keep what we have.
-          return current.current;
-        } finally {
-          running.current = null;
-        }
-      })();
-      running.current = job;
-      return job;
-    },
-    [fetchers, store, now],
+    })();
+    running.current = job;
+    return job;
+  }, [fetchers, store]);
+
+  const value = useMemo<PlacesValue>(
+    () => valueOf(content, { checkVersion, applyUpdate }),
+    [content, checkVersion, applyUpdate],
   );
-
-  // Check once on open, then whenever the app comes back to the front.
-  useEffect(() => {
-    refresh(true);
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") refresh();
-    });
-    return () => sub.remove();
-  }, [refresh]);
-
-  const value = useMemo<PlacesValue>(() => valueOf(content, refresh), [content, refresh]);
   return <PlacesContext.Provider value={value}>{children}</PlacesContext.Provider>;
 }
 

@@ -1,13 +1,17 @@
-import { useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type, useTheme } from "../src/theme/brand";
-import { PrimaryButton, ThemeSwitch } from "../src/components/brand";
-import { usePlaces } from "../src/data/places";
-import { saveAllPhotos } from "../src/data/offline";
+import { PrimaryButton, Segmented, ThemeSwitch, Toggle } from "../src/components/brand";
+import { useUpdates } from "../src/data/updates";
+import type { NetworkRule } from "../src/data/updatesLogic";
+
+const NETWORKS: { value: NetworkRule; label: string }[] = [
+  { value: "wifi", label: "Wi-Fi only" },
+  { value: "mobile", label: "Mobile data" },
+  { value: "both", label: "Both" },
+];
 
 export default function Settings() {
   const t = useTheme();
@@ -15,32 +19,8 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   // Back to where the user came from, or Home if the app was opened straight onto Settings.
   const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"));
-  const { refresh } = usePlaces();
-  const [status, setStatus] = useState("");
-  const busy = useRef(false);
-
-  // Gets the newest places, then saves every photo onto the phone so the app works offline.
-  // Only ever runs when the user taps the button. A second tap while it runs is ignored.
-  const download = async () => {
-    if (busy.current) return;
-    busy.current = true;
-    setStatus("Checking for updates…");
-    const { places, events, badges } = await refresh(true);
-    const { failed } = await saveAllPhotos(
-      places,
-      (url) => Image.prefetch(url, "disk"),
-      (done, total) => setStatus(`Saving photos ${done}/${total}…`),
-      events,
-      // Logos of the badges that show on Home; hidden ones aren't worth the download.
-      badges.flatMap((b) => (b.shown && b.logo ? [b.logo] : [])),
-    );
-    setStatus(
-      failed === 0
-        ? "Ready for offline"
-        : `${failed} photo${failed === 1 ? "" : "s"} couldn't be saved. Try again with a better connection.`,
-    );
-    busy.current = false;
-  };
+  // Downloads live in the Updates layer, so Home's update icon and this screen always agree.
+  const { settings, setAuto, setNetwork, downloadAll, status } = useUpdates();
   return (
     <View
       testID="settings-screen"
@@ -57,22 +37,38 @@ export default function Settings() {
         <Feather name="arrow-left" size={28} color={t.text} />
         <Text style={[type.pageTitle, { color: t.text }]}>Settings</Text>
       </Pressable>
-      {/* Light / dark mode. The choice is remembered on this phone. */}
-      <View style={{ padding: 24, paddingBottom: 0, gap: 12 }}>
-        <Text style={[type.label, { color: t.textSecondary }]}>APPEARANCE</Text>
-        <ThemeSwitch />
-      </View>
-      <View style={{ padding: 24, gap: 12 }}>
-        <Text style={[type.body, { color: t.textSecondary }]}>
-          Download the latest places and photos to use the app without internet.
-        </Text>
-        <PrimaryButton label="DOWNLOAD FOR OFFLINE" onPress={() => void download()} />
-        {status ? (
-          <Text accessibilityLiveRegion="polite" style={[type.body, { color: t.textSecondary }]}>
-            {status}
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+        {/* Light / dark mode. The choice is remembered on this phone. */}
+        <View style={{ padding: 24, paddingBottom: 0, gap: 12 }}>
+          <Text style={[type.label, { color: t.textSecondary }]}>APPEARANCE</Text>
+          <ThemeSwitch />
+        </View>
+        {/* Downloads: whether updates come in by themselves, over which networks, and the
+            button that saves everything for offline use right now. */}
+        <View style={{ padding: 24, gap: 12 }}>
+          <Text style={[type.label, { color: t.textSecondary }]}>DOWNLOADS</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.body, { color: t.text }]}>Automatic downloads</Text>
+              <Text style={[type.body, { color: t.textSecondary }]}>
+                Get new places, events and photos as soon as they're published.
+              </Text>
+            </View>
+            <Toggle label="Automatic downloads" value={settings.auto} onChange={setAuto} />
+          </View>
+          <Text style={[type.label, { color: t.textSecondary, marginTop: 8 }]}>DOWNLOAD USING</Text>
+          <Segmented options={NETWORKS} value={settings.network} onChange={setNetwork} />
+          <Text style={[type.body, { color: t.textSecondary, marginTop: 8 }]}>
+            Download the latest places and photos to use the app without internet.
           </Text>
-        ) : null}
-      </View>
+          <PrimaryButton label="DOWNLOAD FOR OFFLINE" onPress={() => void downloadAll()} />
+          {status ? (
+            <Text accessibilityLiveRegion="polite" style={[type.body, { color: t.textSecondary }]}>
+              {status}
+            </Text>
+          ) : null}
+        </View>
+      </ScrollView>
     </View>
   );
 }

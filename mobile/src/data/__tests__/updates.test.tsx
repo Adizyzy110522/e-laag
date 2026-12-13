@@ -1,0 +1,408 @@
+import { act, render } from "@testing-library/react-native";
+import { AppState } from "react-native";
+import { PlacesProvider, type PlaceFetchers, type PlaceStore } from "../places";
+import { UpdatesProvider, useUpdates } from "../updates";
+import type { DownloadSettings, NetworkKind } from "../updatesLogic";
+import { places as samples, type Place } from "../mock";
+
+// In-memory phone store for the places.
+const fakeStore = (): PlaceStore => {
+  const data = new Map<string, string>();
+  return { getItemSync: (k) => data.get(k) ?? null, setItemSync: (k, v) => void data.set(k, v) };
+};
+const place = (id: string, images: string[]): Place => ({ ...samples[0], id, images });
+
+// A backend whose version the test can bump; counts how often each part is asked for.
+function backend(version: number, places: Place[] = [place("a", ["p1", "p2"])]) {
+  const b: {
+    version: number;
+    places: Place[];
+    down: boolean;
+    versionCalls: number;
+    contentCalls: number;
+    fetchers: PlaceFetchers;
+  } = {
+    version,
+    places,
+    down: false,
+    versionCalls: 0,
+    contentCalls: 0,
+    fetchers: {
+      fetchVersion: async () => {
+        b.versionCalls++;
+        if (b.down) throw new Error("offline");
+        return b.version;
+      },
+      fetchContent: async () => {
+        b.contentCalls++;
+        if (b.down) throw new Error("offline");
+        return { version: b.version, places: b.places, events: [], badges: [] };
+      },
+    },
+  };
+  return b;
+}
+
+// The phone's network, which the test can change; listeners hear about changes.
+function network(kind: NetworkKind) {
+  const n = {
+    kind,
+    listeners: [] as ((k: NetworkKind) => void)[],
+    set(k: NetworkKind) {
+      n.kind = k;
+      n.listeners.forEach((l) => l(k));
+    },
+    getNetwork: async () => n.kind,
+    watchNetwork: (cb: (k: NetworkKind) => void) => {
+      n.listeners.push(cb);
+      return () => {};
+    },
+  };
+  return n;
+}
+
+let u: ReturnType<typeof useUpdates>;
+function Probe() {
+  u = useUpdates();
+  return null;
+}
+
+// Photos "download" only when the test lets them, so a run can be paused mid-way.
+function photos(opts: { fail?: string[]; hold?: boolean } = {}) {
+  const p = {
+    saved: new Set<string>(),
+    calls: [] as string[],
+    waiting: [] as (() => void)[],
+    prefetch: (url: string) => {
+      p.calls.push(url);
+      const ok = !opts.fail?.includes(url);
+      if (ok) p.saved.add(url);
+      if (!opts.hold) return Promise.resolve(ok);
+      return new Promise<boolean>((res) => p.waiting.push(() => res(ok)));
+    },
+    isSaved: async (url: string) => p.saved.has(url),
+    async release() {
+      await act(async () => {
+        const w = p.waiting.splice(0);
+        w.forEach((f) => f());
+      });
+    },
+  };
+  return p;
+}
+
+let appStateListeners: ((s: string) => void)[] = [];
+let clock = 0;
+
+async function mount({
+  b,
+  n,
+  ph = photos(),
+  settings = { auto: true, network: "wifi" },
+  confirm = async () => true,
+}: {
+  b: ReturnType<typeof backend>;
+  n: ReturnType<typeof network>;
+  ph?: ReturnType<typeof photos>;
+  settings?: DownloadSettings;
+  confirm?: () => Promise<boolean>;
+}) {
+  const saved: DownloadSettings[] = [];
+  const confirmMobile = jest.fn(confirm);
+  await render(
+    <PlacesProvider store={fakeStore()} fetchers={b.fetchers}>
+      <UpdatesProvider
+        getNetwork={n.getNetwork}
+        watchNetwork={n.watchNetwork}
+        confirmMobile={confirmMobile}
+        prefetch={ph.prefetch}
+        isSaved={ph.isSaved}
+        settingsStore={{ load: () => settings, save: (s) => void saved.push(s) }}
+        now={() => clock}
+      >
+        <Probe />
+      </UpdatesProvider>
+    </PlacesProvider>,
+  );
+  await flush();
+  return { saved, confirmMobile };
+}
+
+const flush = () => act(async () => {});
+const comeBack = () => act(async () => appStateListeners.forEach((l) => l("active")));
+
+beforeEach(() => {
+  clock = 0;
+  appStateListeners = [];
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_e, fn: any) => {
+    appStateListeners.push(fn);
+    return { remove: () => {} } as any;
+  });
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+it("auto on Wi-Fi with a newer version downloads by itself and reports progress up to 1", async () => {
+  const b = backend(5);
+  const ph = photos({ hold: true });
+  await mount({ b, n: network("wifi"), ph });
+  expect(b.contentCalls).toBe(1);
+  expect(u.icon).toBe("downloading");
+  const seen = [u.progress];
+  await ph.release();
+  seen.push(u.progress);
+  await ph.release();
+  seen.push(u.progress);
+  expect(seen).toEqual([1 / 3, 2 / 3, 1]);
+  expect(u.icon).toBe("done");
+});
+
+it("auto on mobile data with Wi-Fi only shows the red icon and downloads nothing", async () => {
+  const b = backend(5);
+  const ph = photos();
+  await mount({ b, n: network("mobile"), ph });
+  expect(u.icon).toBe("available");
+  expect(b.contentCalls).toBe(0);
+  expect(ph.calls).toEqual([]);
+});
+
+it("tapping the red icon on mobile data asks first, and Not now calms the icon", async () => {
+  const b = backend(5);
+  const { confirmMobile } = await mount({ b, n: network("mobile"), confirm: async () => false });
+  await act(async () => u.tapIcon());
+  expect(confirmMobile).toHaveBeenCalledTimes(1);
+  expect(u.icon).toBe("availableCalm");
+  expect(b.contentCalls).toBe(0);
+});
+
+it("a newer version after Not now makes the icon glow again", async () => {
+  const b = backend(5);
+  await mount({ b, n: network("mobile"), confirm: async () => false });
+  await act(async () => u.tapIcon());
+  expect(u.icon).toBe("availableCalm");
+  b.version = 6;
+  clock = 6 * 60_000;
+  await comeBack();
+  expect(u.icon).toBe("available");
+});
+
+it("Download after the prompt downloads over mobile data and ends with done, then hidden after 1.5 s", async () => {
+  jest.useFakeTimers();
+  const b = backend(5);
+  const ph = photos();
+  await mount({ b, n: network("mobile"), ph, confirm: async () => true });
+  await act(async () => u.tapIcon());
+  await flush();
+  expect(b.contentCalls).toBe(1);
+  expect(ph.calls).toEqual(["p1", "p2"]);
+  expect(u.icon).toBe("done");
+  await act(async () => jest.advanceTimersByTime(1500));
+  expect(u.icon).toBe("hidden");
+});
+
+it("auto off holds everything back until the icon is tapped", async () => {
+  const b = backend(5);
+  const ph = photos();
+  const { confirmMobile } = await mount({ b, n: network("wifi"), ph, settings: { auto: false, network: "wifi" } });
+  expect(b.contentCalls).toBe(0);
+  expect(ph.calls).toEqual([]);
+  expect(u.icon).toBe("available");
+  await act(async () => u.tapIcon());
+  await flush();
+  expect(confirmMobile).not.toHaveBeenCalled();
+  expect(b.contentCalls).toBe(1);
+  expect(ph.calls).toEqual(["p1", "p2"]);
+});
+
+it("no version change on Wi-Fi fills missing photos quietly (icon stays hidden)", async () => {
+  const b = backend(0);
+  const ph = photos({ hold: true });
+  await mount({ b, n: network("wifi"), ph });
+  expect(b.contentCalls).toBe(0);
+  expect(ph.calls.length).toBeGreaterThan(0);
+  expect(u.icon).toBe("hidden");
+  await ph.release();
+});
+
+it("a photo that failed isn't retried on the next return to the front, but Download for Offline retries it", async () => {
+  const b = backend(5);
+  const ph = photos({ fail: ["p2"] });
+  await mount({ b, n: network("wifi"), ph });
+  expect(ph.calls).toEqual(["p1", "p2"]);
+  clock = 6 * 60_000;
+  await comeBack();
+  await flush();
+  expect(ph.calls).toEqual(["p1", "p2"]);
+  await act(async () => u.downloadAll());
+  await flush();
+  expect(ph.calls).toEqual(["p1", "p2", "p2"]);
+});
+
+it("losing Wi-Fi mid-download stops before the next photo and shows the red icon", async () => {
+  const b = backend(5);
+  const ph = photos({ hold: true });
+  const n = network("wifi");
+  await mount({ b, n, ph });
+  await act(async () => n.set("mobile"));
+  await ph.release();
+  await flush();
+  expect(ph.calls).toEqual(["p1"]);
+  expect(u.icon).toBe("available");
+});
+
+it("returning to the front during a download doesn't start a second one", async () => {
+  const b = backend(5);
+  const ph = photos({ hold: true });
+  await mount({ b, n: network("wifi"), ph });
+  clock = 6 * 60_000;
+  await comeBack();
+  await flush();
+  expect(b.contentCalls).toBe(1);
+  expect(ph.calls).toEqual(["p1"]);
+  const before = u.progress;
+  await ph.release();
+  expect(u.progress).toBeGreaterThan(before);
+  await ph.release();
+  expect(ph.calls).toEqual(["p1", "p2"]);
+});
+
+it("switching auto off mid-download lets it finish and starts nothing new", async () => {
+  jest.useFakeTimers();
+  const b = backend(5);
+  const ph = photos({ hold: true });
+  await mount({ b, n: network("wifi"), ph });
+  await act(async () => u.setAuto(false));
+  await ph.release();
+  await ph.release();
+  expect(ph.calls).toEqual(["p1", "p2"]);
+  await act(async () => jest.advanceTimersByTime(1500)); // the check mark has gone
+  b.version = 6;
+  clock = 6 * 60_000;
+  await comeBack();
+  expect(b.contentCalls).toBe(1);
+  expect(u.icon).toBe("available");
+});
+
+it("offline: no check, icon hidden", async () => {
+  const b = backend(5);
+  await mount({ b, n: network("none") });
+  expect(b.versionCalls).toBe(0);
+  expect(u.icon).toBe("hidden");
+});
+
+it("Download for Offline offline says it couldn't check and is ready again", async () => {
+  const b = backend(5);
+  b.down = true;
+  const ph = photos();
+  await mount({ b, n: network("none"), ph });
+  await act(async () => u.downloadAll());
+  await flush();
+  expect(u.status).toBe("Couldn't check for updates. Try again with a connection.");
+  expect(u.busy).toBe(false);
+  expect(ph.calls).toEqual([]);
+});
+
+it("Download for Offline shows its progress and ends ready", async () => {
+  const b = backend(5);
+  const ph = photos({ hold: true });
+  await mount({ b, n: network("mobile"), ph, settings: { auto: false, network: "both" } });
+  let done: Promise<void> | undefined;
+  await act(async () => {
+    done = u.downloadAll();
+  });
+  await flush();
+  expect(u.status).toBe("Saving photos 0/2…");
+  await ph.release();
+  expect(u.status).toBe("Saving photos 1/2…");
+  await ph.release();
+  await act(async () => done);
+  expect(u.status).toBe("Ready for offline");
+});
+
+it("settings changes are saved", async () => {
+  const { saved } = await mount({ b: backend(0), n: network("none") });
+  await act(async () => u.setAuto(false));
+  await act(async () => u.setNetwork("both"));
+  expect(u.settings).toEqual({ auto: false, network: "both" });
+  expect(saved.at(-1)).toEqual({ auto: false, network: "both" });
+});
+
+describe("downloads start as soon as they're allowed", () => {
+  it("Wi-Fi coming back with an update waiting downloads it by itself", async () => {
+    const b = backend(5);
+    const n = network("mobile");
+    await mount({ b, n });
+    expect(u.icon).toBe("available");
+    await act(async () => n.set("wifi"));
+    await flush();
+    expect(b.contentCalls).toBe(1);
+  });
+
+  it("turning Automatic Downloads on with an update waiting downloads it", async () => {
+    const b = backend(5);
+    await mount({ b, n: network("wifi"), settings: { auto: false, network: "wifi" } });
+    expect(b.contentCalls).toBe(0);
+    await act(async () => u.setAuto(true));
+    await flush();
+    expect(b.contentCalls).toBe(1);
+  });
+
+  it("opened offline, then online: it checks and downloads straight away", async () => {
+    const b = backend(5);
+    const n = network("none");
+    await mount({ b, n });
+    expect(b.versionCalls).toBe(0);
+    await act(async () => n.set("wifi"));
+    await flush();
+    expect(b.contentCalls).toBe(1);
+  });
+
+  it("an update found while a photo top-up runs is downloaded once the top-up ends", async () => {
+    const b = backend(0, [place("a", ["p1"])]);
+    const ph = photos({ hold: true });
+    const n = network("mobile");
+    await mount({ b, n, ph, settings: { auto: true, network: "both" } });
+    // a photo top-up of the built-in places is running; the owner publishes, and a check finds it
+    b.version = 5;
+    clock = 6 * 60_000;
+    await comeBack();
+    await flush();
+    while (ph.waiting.length) await ph.release();
+    await flush();
+    await ph.release();
+    await flush();
+    expect(b.contentCalls).toBe(1);
+  });
+});
+
+describe("Settings stays in the loop during automatic downloads", () => {
+  it("the status line follows an automatic download", async () => {
+    const b = backend(5);
+    const ph = photos({ hold: true });
+    await mount({ b, n: network("wifi"), ph });
+    expect(u.status).toBe("Saving photos 0/2…");
+    await ph.release();
+    expect(u.status).toBe("Saving photos 1/2…");
+    await ph.release();
+    expect(u.status).toBe("Ready for offline");
+  });
+
+  it("Download for Offline during an automatic download says so, and two taps run it once", async () => {
+    const b = backend(5);
+    const ph = photos({ hold: true });
+    await mount({ b, n: network("wifi"), ph });
+    await act(async () => {
+      void u.downloadAll();
+      void u.downloadAll();
+    });
+    expect(u.status).toBe("Finishing the current download…");
+    while (ph.waiting.length) await ph.release();
+    await flush();
+    while (ph.waiting.length) await ph.release();
+    await flush();
+    // the automatic run and one manual run: version asked at start-up + twice by applyUpdate
+    expect(b.versionCalls).toBe(3);
+  });
+});

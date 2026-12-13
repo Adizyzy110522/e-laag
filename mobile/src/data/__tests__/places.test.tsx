@@ -57,13 +57,17 @@ function Probe() {
   return <Text>{latest.places.map((p) => p.name).join(",")}</Text>;
 }
 
-async function mount(store: PlaceStore, fetchers: PlaceFetchers, now = () => 0) {
+// Mounts the provider, then asks for an update the way the Updates layer would at start-up.
+// (The provider itself never checks on its own any more.)
+async function mount(store: PlaceStore, fetchers: PlaceFetchers) {
   const r = await render(
-    <PlacesProvider store={store} fetchers={fetchers} now={now}>
+    <PlacesProvider store={store} fetchers={fetchers}>
       <Probe />
     </PlacesProvider>,
   );
-  await act(async () => {});
+  await act(async () => {
+    void latest.applyUpdate();
+  });
   return r;
 }
 
@@ -169,7 +173,7 @@ describe("usePlaces", () => {
     expect(store.saved).toBe(saved);
   });
 
-  it("refresh resolves with the newest places and events", async () => {
+  it("applyUpdate resolves with the newest places and events", async () => {
     let version = 0;
     const f: PlaceFetchers = {
       fetchVersion: async () => version,
@@ -177,40 +181,89 @@ describe("usePlaces", () => {
     };
     await mount(fakeStore(), f);
     version = 2;
-    let got: { places: Place[]; events: Event[] } = { places: [], events: [] };
+    let got = { content: { places: [] as Place[], events: [] as Event[] }, ok: false };
     await act(async () => {
-      got = await latest.refresh(true);
+      got = await latest.applyUpdate();
     });
-    expect(got.places.map((p) => p.name)).toEqual(["Fresh"]);
-    expect(got.events.map((e) => e.title)).toEqual(["Fresh fiesta"]);
+    expect(got.ok).toBe(true);
+    expect(got.content.places.map((p) => p.name)).toEqual(["Fresh"]);
+    expect(got.content.events.map((e) => e.title)).toEqual(["Fresh fiesta"]);
   });
 
-  it("makes one version request for two refreshes at once", async () => {
+  it("applyUpdate says it failed when the backend can't be reached", async () => {
+    const f: PlaceFetchers = {
+      fetchVersion: async () => {
+        throw new Error("offline");
+      },
+      fetchContent: async () => {
+        throw new Error("offline");
+      },
+    };
+    await mount(fakeStore(), f);
+    let ok = true;
+    await act(async () => {
+      ok = (await latest.applyUpdate()).ok;
+    });
+    expect(ok).toBe(false);
+  });
+
+  it("makes one version request for two updates at once", async () => {
     const f = fakeFetchers(0, []);
     await mount(fakeStore(), f);
     await act(async () => {
-      await Promise.all([latest.refresh(true), latest.refresh(true)]);
+      await Promise.all([latest.applyUpdate(), latest.applyUpdate()]);
     });
-    expect(f.versionCalls).toBe(2); // the start-up check, then one shared check
+    expect(f.versionCalls).toBe(2); // the mount's update, then one shared check
   });
 
-  it("refreshes on return to the front after 6 minutes, not after 2", async () => {
+  it("doesn't check or download by itself, on open or on return to the front", async () => {
     const listeners: ((s: string) => void)[] = [];
     jest.spyOn(AppState, "addEventListener").mockImplementation((_e, fn: any) => {
       listeners.push(fn);
       return { remove: () => {} } as any;
     });
-    let clock = 0;
-    const f = fakeFetchers(0, []);
-    await mount(fakeStore(), f, () => clock);
-    expect(f.versionCalls).toBe(1);
-
-    clock = 2 * 60_000;
+    const f = fakeFetchers(5, [one("n", "New")]);
+    await render(
+      <PlacesProvider store={fakeStore()} fetchers={f}>
+        <Probe />
+      </PlacesProvider>,
+    );
     await act(async () => listeners.forEach((l) => l("active")));
-    expect(f.versionCalls).toBe(1);
+    expect(f.versionCalls).toBe(0);
+    expect(f.placeCalls).toBe(0);
+  });
 
-    clock = 6 * 60_000;
-    await act(async () => listeners.forEach((l) => l("active")));
-    expect(f.versionCalls).toBe(2);
+  it("checkVersion reports the server version without downloading", async () => {
+    const f = fakeFetchers(5, [one("n", "New")]);
+    await render(
+      <PlacesProvider store={fakeStore()} fetchers={f}>
+        <Probe />
+      </PlacesProvider>,
+    );
+    let v: number | null = null;
+    await act(async () => {
+      v = await latest.checkVersion();
+    });
+    expect(v).toBe(5);
+    expect(f.placeCalls).toBe(0);
+  });
+
+  it("checkVersion is null when the backend fails", async () => {
+    const f: PlaceFetchers = {
+      fetchVersion: async () => {
+        throw new Error("offline");
+      },
+      fetchContent: async () => ({ version: 0, places: [], events: [], badges: [] }),
+    };
+    await render(
+      <PlacesProvider store={fakeStore()} fetchers={f}>
+        <Probe />
+      </PlacesProvider>,
+    );
+    let v: number | null = 1;
+    await act(async () => {
+      v = await latest.checkVersion();
+    });
+    expect(v).toBeNull();
   });
 });
