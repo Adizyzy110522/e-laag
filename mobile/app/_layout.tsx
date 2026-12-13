@@ -13,6 +13,7 @@ import { NotoSansJP_300Light } from "@expo-google-fonts/noto-sans-jp/300Light";
 import { ThemeProvider, useTheme, useThemeMode } from "../src/theme/brand";
 import { PlacesProvider } from "../src/data/places";
 import { UpdatesProvider } from "../src/data/updates";
+import { NavigationTheme } from "../src/navigationTheme";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -22,13 +23,17 @@ function Shell() {
   return (
     <>
       <StatusBar style={isDark ? "light" : "dark"} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          animation: "fade",
-          contentStyle: { backgroundColor: t.background },
-        }}
-      />
+      {/* The navigator and the phone's window share the theme colour, so pages never flash
+          a lighter shade behind them as they fade */}
+      <NavigationTheme>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            animation: "fade",
+            contentStyle: { backgroundColor: t.background },
+          }}
+        />
+      </NavigationTheme>
     </>
   );
 }
