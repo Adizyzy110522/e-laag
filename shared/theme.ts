@@ -58,7 +58,6 @@ export const fonts = {
   bold: "PlusJakartaSans_700Bold",
   display: "LeagueGothic_400Regular",
   jpLight: "NotoSansJP_300Light",
-  jpSerif: "NotoSerifJP_400Regular",
 };
 
 // React Native letterSpacing is in px, not em
