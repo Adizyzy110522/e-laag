@@ -7,7 +7,7 @@ import type { Area } from "./mock";
 import bundled from "./bundled-places.json";
 import bundledEvents from "./bundled-events.json";
 import bundledTowns from "./bundled-towns.json";
-import { cleanEventList, cleanPlaceList, cleanTowns, fetchContent, fetchVersion, type Content } from "../services/places";
+import { cleanEventList, cleanPlaceList, cleanTowns, fetchContent, fetchVersion, type Content, type VersionCheck } from "../services/places";
 import { getInstallId } from "./installId";
 
 // Where the phone keeps its last good copy of the places and events.
@@ -20,7 +20,7 @@ export type PlaceStore = {
   setItemSync(key: string, value: string): void;
 };
 export type PlaceFetchers = {
-  fetchVersion(): Promise<number>;
+  fetchVersion(): Promise<VersionCheck>;
   fetchContent(): Promise<Content>;
 };
 
@@ -36,8 +36,8 @@ type PlacesValue = {
   getPlace(id?: string): Place | undefined;
   getEvent(id?: string): Event | undefined;
   version: number;
-  /** The backend's version number (a few bytes), or null when it can't be reached. Downloads nothing. */
-  checkVersion(): Promise<number | null>;
+  /** The backend's version number and Dev's status (a few bytes), or null when it can't be reached. Downloads nothing. */
+  checkVersion(): Promise<VersionCheck | null>;
   /**
    * Downloads, saves and shows newer content if the backend has any. `ok` is false when the
    * backend couldn't be reached or sent something broken; the app then keeps what it has.
@@ -155,7 +155,7 @@ export function PlacesProvider({
   const current = useRef(content);
   const running = useRef<Promise<{ content: Content; ok: boolean }> | null>(null);
 
-  const checkVersion = useCallback(async (): Promise<number | null> => {
+  const checkVersion = useCallback(async (): Promise<VersionCheck | null> => {
     try {
       return await fetchers.fetchVersion();
     } catch {
@@ -170,7 +170,7 @@ export function PlacesProvider({
     if (running.current) return running.current;
     const job = (async () => {
       try {
-        const version = await fetchers.fetchVersion();
+        const { version } = await fetchers.fetchVersion();
         if (version <= current.current.version) return { content: current.current, ok: true };
         const fresh = cleanContent(await fetchers.fetchContent());
         if (!fresh) return { content: current.current, ok: false };

@@ -2,6 +2,7 @@ import { ORIGINAL_TOWNS } from "../../../../shared/towns";
 import { act, render } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import { PlacesProvider, type PlaceFetchers, type PlaceStore } from "../places";
+import { PresenceProvider, useDevOnline } from "../presence";
 import { UpdatesProvider, useUpdates } from "../updates";
 import type { DownloadSettings, NetworkKind } from "../updatesLogic";
 import { places as samples, type Place } from "../mock";
@@ -19,6 +20,7 @@ function backend(version: number, places: Place[] = [place("a", ["p1", "p2"])]) 
     version: number;
     places: Place[];
     down: boolean;
+    devOnline: boolean | null;
     versionCalls: number;
     contentCalls: number;
     fetchers: PlaceFetchers;
@@ -26,13 +28,14 @@ function backend(version: number, places: Place[] = [place("a", ["p1", "p2"])]) 
     version,
     places,
     down: false,
+    devOnline: null,
     versionCalls: 0,
     contentCalls: 0,
     fetchers: {
       fetchVersion: async () => {
         b.versionCalls++;
         if (b.down) throw new Error("offline");
-        return b.version;
+        return { version: b.version, devOnline: b.devOnline };
       },
       fetchContent: async () => {
         b.contentCalls++;
@@ -63,8 +66,10 @@ function network(kind: NetworkKind) {
 }
 
 let u: ReturnType<typeof useUpdates>;
+let devOnline: boolean | null = null;
 function Probe() {
   u = useUpdates();
+  devOnline = useDevOnline();
   return null;
 }
 
@@ -111,6 +116,7 @@ async function mount({
   const saved: DownloadSettings[] = [];
   const confirmMobile = jest.fn(confirm);
   const view = await render(
+    <PresenceProvider>
     <PlacesProvider store={fakeStore()} fetchers={b.fetchers}>
       <UpdatesProvider
         getNetwork={n.getNetwork}
@@ -123,7 +129,8 @@ async function mount({
       >
         <Probe />
       </UpdatesProvider>
-    </PlacesProvider>,
+    </PlacesProvider>
+    </PresenceProvider>,
   );
   await flush();
   return { saved, confirmMobile, unmount: view.unmount };
@@ -487,5 +494,37 @@ describe("checking in every 5 minutes while E-Laag is on screen", () => {
     await act(async () => unmount());
     await wait(10 * MIN);
     expect(b.versionCalls).toBe(start);
+  });
+});
+
+describe("Dev's online status from the check-in", () => {
+  it("Dev's status is unknown until a check reaches the backend", async () => {
+    const b = backend(1);
+    b.devOnline = true;
+    const n = network("none");
+    await mount({ b, n });
+    expect(devOnline).toBeNull();
+    await act(async () => n.set("wifi"));
+    await flush();
+    expect(devOnline).toBe(true);
+  });
+
+  it("an offline open leaves it unknown", async () => {
+    const b = backend(1);
+    b.devOnline = true;
+    await mount({ b, n: network("none") });
+    expect(devOnline).toBeNull();
+  });
+
+  it("a later check can flip it", async () => {
+    const b = backend(1);
+    b.devOnline = true;
+    await mount({ b, n: network("wifi") });
+    expect(devOnline).toBe(true);
+    b.devOnline = false;
+    clock += 10 * 60_000;
+    await comeBack();
+    await flush();
+    expect(devOnline).toBe(false);
   });
 });

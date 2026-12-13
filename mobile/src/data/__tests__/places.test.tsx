@@ -41,7 +41,7 @@ function fakeFetchers(version: number, list: Place[], events: Event[] = [], town
     placeCalls: 0,
     fetchVersion: async () => {
       f.versionCalls++;
-      return version;
+      return { version, devOnline: null };
     },
     fetchContent: async () => {
       f.placeCalls++;
@@ -161,7 +161,7 @@ describe("usePlaces", () => {
 
   it("shows the old places copy while that first download is on its way", async () => {
     const store = fakeStore(undefined, JSON.stringify({ version: 5, places: [one("o", "Old")] }));
-    await mount(store, { fetchVersion: async () => 5, fetchContent: () => new Promise(() => {}) });
+    await mount(store, { fetchVersion: async () => ({ version: 5, devOnline: null }), fetchContent: () => new Promise(() => {}) });
     expect(latest.places.map((p) => p.name)).toEqual(["Old"]);
     expect(latest.version).toBe(0);
   });
@@ -177,7 +177,7 @@ describe("usePlaces", () => {
     const saved = JSON.stringify({ version: 3, places: [one("o", "Old")], events: [event("e", "Old fiesta")] });
     const store = fakeStore(saved);
     const f: PlaceFetchers = {
-      fetchVersion: async () => 4,
+      fetchVersion: async () => ({ version: 4, devOnline: null }),
       fetchContent: async () => {
         throw new Error("offline");
       },
@@ -191,7 +191,7 @@ describe("usePlaces", () => {
   it("applyUpdate resolves with the newest places and events", async () => {
     let version = 0;
     const f: PlaceFetchers = {
-      fetchVersion: async () => version,
+      fetchVersion: async () => ({ version, devOnline: null }),
       fetchContent: async () => ({ version, places: [one("f", "Fresh")], events: [event("e", "Fresh fiesta")], towns: ORIGINAL_TOWNS }),
     };
     await mount(fakeStore(), f);
@@ -255,11 +255,11 @@ describe("usePlaces", () => {
         <Probe />
       </PlacesProvider>,
     );
-    let v: number | null = null;
+    let v: unknown = null;
     await act(async () => {
       v = await latest.checkVersion();
     });
-    expect(v).toBe(5);
+    expect(v).toEqual({ version: 5, devOnline: null });
     expect(f.placeCalls).toBe(0);
   });
 
@@ -275,7 +275,7 @@ describe("usePlaces", () => {
         <Probe />
       </PlacesProvider>,
     );
-    let v: number | null = 1;
+    let v: unknown = 1;
     await act(async () => {
       v = await latest.checkVersion();
     });

@@ -13,6 +13,7 @@ import { NotoSansJP_300Light } from "@expo-google-fonts/noto-sans-jp/300Light";
 import { ThemeProvider, useTheme, useThemeMode } from "../src/theme/brand";
 import { PlacesProvider } from "../src/data/places";
 import { UpdatesProvider } from "../src/data/updates";
+import { PresenceProvider } from "../src/data/presence";
 import { NavigationTheme } from "../src/navigationTheme";
 
 SplashScreen.preventAutoHideAsync();
@@ -56,10 +57,13 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <PlacesProvider>
-        {/* Decides when to check for and download the owner's updates (Settings → Downloads) */}
-        <UpdatesProvider>
-          <Shell />
-        </UpdatesProvider>
+        {/* Whether Dev is online, heard from the check-ins and the live line */}
+        <PresenceProvider>
+          {/* Decides when to check for and download the owner's updates (Settings → Downloads) */}
+          <UpdatesProvider>
+            <Shell />
+          </UpdatesProvider>
+        </PresenceProvider>
       </PlacesProvider>
     </ThemeProvider>
   );

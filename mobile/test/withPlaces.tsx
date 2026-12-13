@@ -13,7 +13,7 @@ export function withPlaces(list: Place[], ui: ReactNode, events: Event[] = [], t
   return (
     <PlacesProvider
       store={{ getItemSync: () => saved, setItemSync: () => {} }}
-      fetchers={{ fetchVersion: async () => 1, fetchContent: async () => content }}
+      fetchers={{ fetchVersion: async () => ({ version: 1, devOnline: null }), fetchContent: async () => content }}
     >
       {ui}
     </PlacesProvider>

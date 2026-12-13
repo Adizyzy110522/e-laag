@@ -18,6 +18,9 @@ export function resetKit() {
   fakeApi.listTowns.mockResolvedValue({ version: 1, towns: ORIGINAL_TOWNS });
   // Home's corner reads the stats: a few people on, two buckets in storage.
   fakeApi.getStats.mockResolvedValue(sampleStats());
+  // Home's Online/Offline switch: offline, and a flip saves as asked.
+  fakeApi.getPresence.mockResolvedValue(false);
+  fakeApi.setPresence.mockImplementation(async (online: boolean) => online);
 }
 
 // Stats as the backend would send them: 3 live, 128 installs, 1.2 GB of the 10 GB in use.

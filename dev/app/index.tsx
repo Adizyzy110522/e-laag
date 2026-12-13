@@ -7,6 +7,7 @@ import type { Place } from "../../shared/places";
 import { ApiError } from "../src/api";
 import { PlaceRow } from "../src/components/PlaceRow";
 import { DayNightSwitch } from "../src/components/DayNightSwitch";
+import { PresenceSwitch } from "../src/components/PresenceSwitch";
 import { EditableName } from "../src/components/EditableName";
 import { StatsRow } from "../src/components/StatsRow";
 import { Button, ErrorText } from "../src/components/ui";
@@ -114,7 +115,11 @@ export default function Home() {
     <View style={{ flex: 1, backgroundColor: t.background, paddingTop: insets.top + spacing.md, paddingHorizontal: spacing.lg }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Text style={[type.label, { color: t.textSecondary }]}>E-laag: Dev</Text>
-        <DayNightSwitch />
+        {/* Dev's Online/Offline switch and the day/night switch, side by side */}
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }}>
+          <PresenceSwitch />
+          <DayNightSwitch />
+        </View>
       </View>
       <EditableName />
 

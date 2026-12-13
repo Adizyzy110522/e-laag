@@ -16,6 +16,7 @@ import {
   type NetworkRule,
 } from "./updatesLogic";
 import type { Content } from "../services/places";
+import { usePresenceNote } from "./presence";
 
 // Coming back to the app re-checks the backend only if the last check is at least this old.
 const RECHECK_MS = 5 * 60_000;
@@ -126,6 +127,7 @@ export function UpdatesProvider({
   now?: () => number;
 }) {
   const places = usePlaces();
+  const noteDevOnline = usePresenceNote();
   const placesRef = useRef(places);
   placesRef.current = places;
 
@@ -274,8 +276,11 @@ export function UpdatesProvider({
         const k = await getNetwork();
         noteKind(k);
         if (k === "none") return;
-        const v = await placesRef.current.checkVersion();
-        if (v === null) return;
+        const checked = await placesRef.current.checkVersion();
+        if (checked === null) return;
+        // Dev's online switch comes back with every check that reaches the backend.
+        noteDevOnline(checked.devOnline);
+        const v = checked.version;
         lastCheck.current = now();
         serverVersionRef.current = v;
         setServerVersion(v);
@@ -292,7 +297,7 @@ export function UpdatesProvider({
         checking.current = false;
       }
     },
-    [getNetwork, noteKind, now, runJob],
+    [getNetwork, noteKind, now, runJob, noteDevOnline],
   );
   // Check once on open, then whenever the app comes back to the front, and every 5 minutes
   // while it stays on screen (that's what keeps someone counted as LIVE in Dev); follow the

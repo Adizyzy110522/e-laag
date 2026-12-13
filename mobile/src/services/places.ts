@@ -117,11 +117,14 @@ async function getJson(path: string, doFetch: typeof fetch, headers?: Record<str
 // The backend's data version: a number that goes up whenever the owner changes a place.
 // Asking for it is tiny, so E-Laag can check often and only download places when it changed.
 // The anonymous install ID rides along, so Dev can count installs and who's on right now.
-export async function fetchVersion(doFetch: typeof fetch = fetch, installId?: string): Promise<number> {
+// Dev's Online/Offline switch rides along too; an older backend that doesn't send it leaves it unknown.
+export type VersionCheck = { version: number; devOnline: boolean | null };
+
+export async function fetchVersion(doFetch: typeof fetch = fetch, installId?: string): Promise<VersionCheck> {
   const headers = installId ? { "X-Install-Id": installId } : undefined;
-  const body = (await getJson("/v1/version", doFetch, headers)) as { version?: unknown };
+  const body = (await getJson("/v1/version", doFetch, headers)) as { version?: unknown; devOnline?: unknown };
   if (typeof body?.version !== "number") throw new Error("bad version");
-  return body.version;
+  return { version: body.version, devOnline: typeof body.devOnline === "boolean" ? body.devOnline : null };
 }
 
 // Every place, event and town in one request, so the two always belong to the same version.

@@ -23,6 +23,8 @@ import { PrimaryButton } from "../src/components/brand";
 import { devContact } from "../src/config/contact";
 import { ReportError, ReportType, sendReport } from "../src/services/reports";
 import { usePlaces } from "../src/data/places";
+import { useLiveDevStatus } from "../src/data/presence";
+import { DevStatusLine } from "../src/components/DevStatusLine";
 
 const inOut = Easing.bezier(0.65, 0, 0.35, 1);
 
@@ -332,6 +334,8 @@ function ContactModal({
 
 export default function ReportScreen() {
   const t = useTheme();
+  // Report shows whether Dev is online, so it keeps the live line open while it's in view.
+  useLiveDevStatus();
   const router = useRouter();
   const navigation = useNavigation<any>(); // typed loosely: beforeRemove isn't in expo-router's default types
   const insets = useSafeAreaInsets();
@@ -437,6 +441,8 @@ export default function ReportScreen() {
               Report to Dev
             </Text>
           </Pressable>
+          {/* Whether Dev is online right now; offline, it still welcomes the report */}
+          <DevStatusLine />
         </Reveal>
 
         {status === "sent" ? (

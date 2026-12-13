@@ -324,3 +324,24 @@ describe("stats", () => {
     expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer tkn");
   });
 });
+
+describe("Dev's online switch", () => {
+  it("getPresence reads devOnline from the version check", async () => {
+    const { fn, calls } = fakeFetch(200, { version: 3, devOnline: true });
+    await expect(api(fn).getPresence()).resolves.toBe(true);
+    expect(calls[0].url).toBe(`${BASE}/v1/version`);
+  });
+
+  it("getPresence treats an older backend as offline", async () => {
+    await expect(api(fakeFetch(200, { version: 3 }).fn).getPresence()).resolves.toBe(false);
+  });
+
+  it("setPresence sends the owner's switch", async () => {
+    const { fn, calls } = fakeFetch(200, { online: true });
+    await expect(api(fn).setPresence(true)).resolves.toBe(true);
+    expect(calls[0].url).toBe(`${BASE}/v1/presence`);
+    expect(calls[0].init.method).toBe("PUT");
+    expect(calls[0].init.body).toBe('{"online":true}');
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer tkn");
+  });
+});

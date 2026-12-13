@@ -114,6 +114,15 @@ describe("local data store", () => {
   });
 });
 
+describe("local online switch", () => {
+  it("presence starts offline and remembers the switch", async () => {
+    const kv = memoryKV();
+    expect(await createLocalApi(kv).getPresence()).toBe(false);
+    await createLocalApi(kv).setPresence(true);
+    expect(await createLocalApi(kv).getPresence()).toBe(true);
+  });
+});
+
 describe("local events", () => {
   const ev = {
     areaId: "bato",

@@ -48,6 +48,9 @@ function phoneKV(): KV {
   return Storage;
 }
 
+// Where local mode keeps Dev's Online/Offline switch.
+const PRESENCE_KEY = "elaag-dev-presence";
+
 export function createLocalApi(store: KV = phoneKV()): Api {
   let cache: Data | null = null;
 
@@ -209,6 +212,12 @@ export function createLocalApi(store: KV = phoneKV()): Api {
     },
     deleteInquiry: async (id: string) => {
       await change((d) => ({ ...d, inquiries: d.inquiries.filter((i) => i.id !== id) }));
+    },
+    // The Online/Offline switch, kept on the phone in local mode. Starts offline.
+    getPresence: async () => (await store.getItem(PRESENCE_KEY)) === "1",
+    setPresence: async (online: boolean) => {
+      await store.setItem(PRESENCE_KEY, online ? "1" : "0");
+      return online;
     },
   };
 }

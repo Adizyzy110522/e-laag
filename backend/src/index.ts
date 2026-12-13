@@ -10,10 +10,16 @@ import { checkToken, makeToken, verifyPassword } from "./auth";
 import { newPlaceId } from "./ids";
 import { countInstalls, recordInstall } from "./installs";
 import { readStorage } from "./storage";
+import type { PresenceLine } from "./presence";
+
+// The live line is a Durable Object; Cloudflare finds its class through this export.
+export { PresenceLine } from "./presence";
 
 export interface Env {
   DB: D1Database;
   PHOTOS: R2Bucket;
+  // The live line for Dev's online switch (see presence.ts).
+  PRESENCE: DurableObjectNamespace<PresenceLine>;
   TOKEN_SECRET: string;
   OWNER_PASSWORD_HASH: string;
   // Optional: a read-only Cloudflare analytics token and the account it reads, for storage stats.
@@ -50,6 +56,12 @@ async function readVersion(db: D1Database): Promise<number> {
   return Number(row?.value ?? 0);
 }
 
+// Whether the owner has Dev's switch on Online. No row yet means offline.
+async function readDevOnline(db: D1Database): Promise<boolean> {
+  const row = await db.prepare("SELECT value FROM meta WHERE key = 'dev_online'").first<{ value: string }>();
+  return row?.value === "1";
+}
+
 // E-Laag sends its anonymous install ID with this check, which is how Dev's stats count live
 // users and installs. Counting must never get in the way of the answer, so any failure (a junk
 // ID, the installs table not there yet) is ignored.
@@ -62,7 +74,9 @@ route("GET", "/v1/version", async (req, env) => {
       // Not counted this time; the version still goes out.
     }
   }
-  return json({ version: await readVersion(env.DB) });
+  // Dev's online switch rides along, so E-Laag learns it without asking separately.
+  const [version, devOnline] = await Promise.all([readVersion(env.DB), readDevOnline(env.DB)]);
+  return json({ version, devOnline });
 });
 
 // Every place, in the order they were added (rowid), with the version they belong to.
@@ -644,6 +658,40 @@ route("DELETE", "/v1/inquiries/:id", async (req, env, { id }) => {
   const row = await env.DB.prepare("DELETE FROM inquiries WHERE id = ? RETURNING id").bind(id).first();
   if (!row) return json({ error: "not_found" }, 404);
   return json({ ok: true });
+});
+
+// The owner's Online/Offline switch in Dev. It's not content, so the version stays as it is.
+route("PUT", "/v1/presence", async (req, env) => {
+  const denied = await denyUnlessOwner(req, env);
+  if (denied) return denied;
+  const body = await readJson(req);
+  const online = (body as { online?: unknown } | null)?.online;
+  if (typeof online !== "boolean") return json({ error: "bad_request" }, 400);
+  await env.DB.prepare(
+    "INSERT INTO meta (key, value) VALUES ('dev_online', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  )
+    .bind(online ? "1" : "0")
+    .run();
+  // Tell everyone watching right away. If that fails, the switch is still saved, and phones
+  // catch up at their next check-in.
+  try {
+    await presenceLine(env).broadcast(online);
+  } catch (err) {
+    console.error(err);
+  }
+  return json({ online });
+});
+
+// There's one live line for everyone.
+const presenceLine = (env: Env) => env.PRESENCE.get(env.PRESENCE.idFromName("dev"));
+
+// Opens a live line: E-Laag holds this while Home or Report is on show, and hears each flip of
+// Dev's switch within about a second.
+route("GET", "/v1/presence/live", async (req, env) => {
+  if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426);
+  const headers = new Headers(req.headers);
+  headers.set("X-Dev-Online", (await readDevOnline(env.DB)) ? "1" : "0");
+  return presenceLine(env).fetch(new Request(req.url, { headers }));
 });
 
 async function dispatch(req: Request, env: Env): Promise<Response> {

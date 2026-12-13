@@ -28,8 +28,16 @@ function fakeFetch(status: number, body: unknown) {
 describe("fetchVersion", () => {
   it("asks the backend for the data version", async () => {
     const { fn, calls } = fakeFetch(200, { version: 7 });
-    await expect(fetchVersion(fn)).resolves.toBe(7);
+    await expect(fetchVersion(fn)).resolves.toEqual({ version: 7, devOnline: null });
     expect(calls).toEqual([`${API_URL}/v1/version`]);
+  });
+
+  it("fetchVersion reads whether Dev is online", async () => {
+    await expect(fetchVersion(fakeFetch(200, { version: 4, devOnline: true }).fn)).resolves.toEqual({ version: 4, devOnline: true });
+  });
+
+  it("an older backend leaves it unknown", async () => {
+    await expect(fetchVersion(fakeFetch(200, { version: 4, devOnline: "yes" }).fn)).resolves.toEqual({ version: 4, devOnline: null });
   });
 
   it("sends the install ID as a header only when it has one", async () => {

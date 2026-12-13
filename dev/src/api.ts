@@ -195,6 +195,12 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
       }
       return call<TownList>("PUT", "/v1/towns", { towns }, true);
     },
+    // Dev's Online/Offline switch. Read from the same tiny check E-Laag makes; an older backend
+    // that doesn't know about it counts as offline.
+    getPresence: async () => (await call<{ devOnline?: unknown }>("GET", "/v1/version")).devOnline === true,
+    // Flips the switch for everyone. Owner only.
+    setPresence: async (online: boolean) =>
+      (await call<{ online: boolean }>("PUT", "/v1/presence", { online }, true)).online,
     // Live users, installs, downloads and how full storage and the database are. Owner only.
     getStats: () => call<Stats>("GET", "/v1/stats", undefined, true),
     // Uploads one photo file (already shrunk) and returns the address everyone can load it from.

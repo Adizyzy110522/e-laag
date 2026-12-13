@@ -49,14 +49,14 @@ describe("GET /v1/version with an install ID", () => {
   it("records the install and answers the same as ever", async () => {
     const res = await versionWith(A);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ version: 1 });
+    expect(await res.json()).toEqual({ version: 1, devOnline: false });
     expect((await rows()).map((r) => r.id)).toEqual([A]);
   });
 
   it("ignores a missing or malformed ID", async () => {
     for (const res of [await call("/v1/version"), await versionWith("abc"), await versionWith("a".repeat(2000))]) {
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ version: 1 });
+      expect(await res.json()).toEqual({ version: 1, devOnline: false });
     }
     expect(await rows()).toEqual([]);
   });
@@ -66,7 +66,7 @@ describe("GET /v1/version with an install ID", () => {
     try {
       const res = await versionWith(A);
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ version: 1 });
+      expect(await res.json()).toEqual({ version: 1, devOnline: false });
     } finally {
       await env.DB.prepare(
         "CREATE TABLE installs (id TEXT PRIMARY KEY, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)",

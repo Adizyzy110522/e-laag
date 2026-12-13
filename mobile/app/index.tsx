@@ -30,6 +30,8 @@ import { Badges } from "../src/components/home/Badges";
 import { townName } from "../src/data/towns";
 import { popStyle, popTiming } from "../src/components/home/topPop";
 import { UpdateIcon } from "../src/components/home/UpdateIcon";
+import { DevOnlineBadge } from "../src/components/home/DevOnlineBadge";
+import { useLiveDevStatus } from "../src/data/presence";
 
 // Later these come from the admin panel. Add as many as you like.
 const phrases = [
@@ -78,6 +80,8 @@ function useLinger(on: boolean, ms: number) {
 
 export default function Home() {
   const t = useTheme();
+  // Home shows whether Dev is online, so it keeps the live line open while it's in view.
+  useLiveDevStatus();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -702,6 +706,8 @@ export default function Home() {
             >
               <MaterialIcons name="support-agent" size={28} color={t.text} />
             </Pressable>
+            {/* The green "Dev is online" dot and balloon, after the top row has landed */}
+            <DevOnlineBadge ready={introSettled} />
           </Animated.View>
         </Animated.View>
         <Animated.View testID={`top-pop-${popCount - 1}`} style={popStyle(ctl, popCount - 1, popCount)}>

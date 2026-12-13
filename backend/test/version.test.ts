@@ -8,7 +8,7 @@ describe("GET /v1/version", () => {
     const res = await call("/v1/version");
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(await res.json()).toEqual({ version: 1 });
+    expect(await res.json()).toEqual({ version: 1, devOnline: false });
   });
 
   it("unknown route is 404", async () => {

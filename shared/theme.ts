@@ -12,6 +12,8 @@ export const palette = {
   carmineLight: "#E85A6A", // accent text/icons on dark backgrounds
   carmineDeep: "#991B2B", // pressed state
   inkSurface: "#242426", // dark tiles (cards look the same in both modes)
+  sage: "#4F8A68", // matte green: Dev is online
+  sageLight: "#6FA585", // the same green, lifted for dark backgrounds
 };
 
 export const lightTheme = {
@@ -26,6 +28,7 @@ export const lightTheme = {
   accent: palette.carmine,
   accentPressed: palette.carmineDeep,
   accentOnSurface: palette.carmine,
+  online: palette.sage, // the "Dev is online" green
   onAccent: "#FFFFFF",
   open: "#3F6B4F",
   closed: palette.charcoal,
@@ -43,6 +46,7 @@ export const darkTheme: typeof lightTheme = {
   accent: palette.carmine,
   accentPressed: palette.carmineDeep,
   accentOnSurface: palette.carmineLight,
+  online: palette.sageLight,
   onAccent: "#FFFFFF",
   open: "#7FB08F",
   closed: "rgba(246,244,241,0.55)",

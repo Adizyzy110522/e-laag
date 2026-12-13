@@ -8,6 +8,7 @@ jest.mock("expo-router", () => ({
   useLocalSearchParams: () => mockParams,
   useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useNavigation: () => ({ addListener: () => () => {}, dispatch: jest.fn() }),
+  useFocusEffect: (cb: () => void | (() => void)) => require("react").useEffect(cb, []),
 }));
 jest.mock("react-native-safe-area-context", () =>
   require("react-native-safe-area-context/jest/mock").default,

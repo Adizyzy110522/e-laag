@@ -16,7 +16,11 @@
   ],
   // Place photos. A bucket of its own (created 2026-12-12, APAC) so this Worker can never
   // reach the portfolio's files. It is private: photos are served through /v1/photos/:key.
-  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "e-laag-photos" }]
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "e-laag-photos" }],
+  // The live line for Dev's online switch: one Durable Object holding E-Laag's open lines.
+  // SQLite-backed, the kind the free plan allows.
+  "durable_objects": { "bindings": [{ "name": "PRESENCE", "class_name": "PresenceLine" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PresenceLine"] }]
   // OWNER_PASSWORD_HASH and TOKEN_SECRET are Worker secrets, set with `wrangler secret put`.
   // They never live in this file or anywhere else in the repo.
 }

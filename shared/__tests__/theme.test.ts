@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { darkTheme, easeBezier, palette, type } from "../theme";
+import { darkTheme, easeBezier, lightTheme, palette, type } from "../theme";
 import { AMENITY_KEYS, AMENITY_LABELS } from "../places";
 
 describe("shared theme", () => {
@@ -12,6 +12,13 @@ describe("shared theme", () => {
     expect(darkTheme.background).toBe(palette.carbon);
     expect(type.label.textTransform).toBe("uppercase");
     expect([...easeBezier]).toEqual([0.22, 1, 0.36, 1]);
+  });
+
+  it("has the matte green for Dev being online", () => {
+    expect(palette.sage).toBe("#4F8A68");
+    expect(palette.sageLight).toBe("#6FA585");
+    expect(lightTheme.online).toBe("#4F8A68");
+    expect(darkTheme.online).toBe("#6FA585");
   });
 
   // Until Step 2 points E-Laag at this file, both copies must stay identical.
