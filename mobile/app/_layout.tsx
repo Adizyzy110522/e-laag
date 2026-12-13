@@ -12,6 +12,7 @@ import { LeagueGothic_400Regular } from "@expo-google-fonts/league-gothic/400Reg
 import { NotoSansJP_300Light } from "@expo-google-fonts/noto-sans-jp/300Light";
 import { ThemeProvider, useTheme, useThemeMode } from "../src/theme/brand";
 import { PlacesProvider } from "../src/data/places";
+import { UpdatesProvider } from "../src/data/updates";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -50,7 +51,10 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <PlacesProvider>
-        <Shell />
+        {/* Decides when to check for and download the owner's updates (Settings → Downloads) */}
+        <UpdatesProvider>
+          <Shell />
+        </UpdatesProvider>
       </PlacesProvider>
     </ThemeProvider>
   );

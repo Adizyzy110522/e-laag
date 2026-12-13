@@ -29,6 +29,7 @@ import { EventsCard, EVENTS } from "../src/components/home/EventsCard";
 import { Badges } from "../src/components/home/Badges";
 import { badgeAreas } from "../src/data/badges";
 import { popStyle, popTiming } from "../src/components/home/topPop";
+import { UpdateIcon } from "../src/components/home/UpdateIcon";
 
 // Later these come from the admin panel. Add as many as you like.
 const phrases = [
@@ -680,6 +681,12 @@ export default function Home() {
           gap: 20,
         }}
       >
+        {/* The update icon: only there when an update is waiting, downloading or just done.
+            It isn't part of the launch jump; it pops in by itself once the row has landed.
+            Hidden in results mode, like Report to Dev. */}
+        <Animated.View pointerEvents={searching ? "none" : "box-none"} style={{ opacity: idleOnly }}>
+          <UpdateIcon ready={introSettled} />
+        </Animated.View>
         {/* Report to Dev: hidden in results mode, where the back arrow takes the left side */}
         <Animated.View testID={`top-pop-${popCount - 2}`} style={popStyle(ctl, popCount - 2, popCount)}>
           <Animated.View

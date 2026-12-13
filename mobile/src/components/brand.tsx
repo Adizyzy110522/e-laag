@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   fonts,
+  motion,
   radius,
   spacing,
   type,
@@ -101,15 +103,17 @@ export function GhostKanji({ char }: { char: string }) {
   );
 }
 
-// System / Light / Dark switch for Settings
-export function ThemeSwitch() {
+// A row of choices where one is picked, like System / Light / Dark. The picked one is carmine.
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
   const t = useTheme();
-  const { mode, setMode } = useThemeMode();
-  const options: { value: ThemeMode; label: string }[] = [
-    { value: "system", label: "System" },
-    { value: "light", label: "Light" },
-    { value: "dark", label: "Dark" },
-  ];
   return (
     <View
       style={{
@@ -121,11 +125,13 @@ export function ThemeSwitch() {
       }}
     >
       {options.map((o) => {
-        const active = mode === o.value;
+        const active = value === o.value;
         return (
           <Pressable
             key={o.value}
-            onPress={() => setMode(o.value)}
+            onPress={() => onChange(o.value)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
             style={{
               flex: 1,
               paddingVertical: 12,
@@ -133,17 +139,70 @@ export function ThemeSwitch() {
               backgroundColor: active ? t.accent : "transparent",
             }}
           >
-            <Text
-              style={[
-                type.button,
-                { color: active ? t.onAccent : t.textSecondary },
-              ]}
-            >
-              {o.label}
-            </Text>
+            <Text style={[type.button, { color: active ? t.onAccent : t.textSecondary }]}>{o.label}</Text>
           </Pressable>
         );
       })}
     </View>
+  );
+}
+
+// System / Light / Dark switch for Settings
+export function ThemeSwitch() {
+  const { mode, setMode } = useThemeMode();
+  return (
+    <Segmented<ThemeMode>
+      options={[
+        { value: "system", label: "System" },
+        { value: "light", label: "Light" },
+        { value: "dark", label: "Dark" },
+      ]}
+      value={mode}
+      onChange={setMode}
+    />
+  );
+}
+
+// An on/off switch: the knob slides across and the track turns carmine when on.
+const TRACK_W = 52;
+const KNOB = 24;
+const INSET = 3;
+export function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+  const t = useTheme();
+  const slide = useRef(new Animated.Value(value ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(slide, {
+      toValue: value ? 1 : 0,
+      duration: 220,
+      easing: motion.ease,
+      useNativeDriver: true,
+    }).start();
+  }, [value, slide]);
+  return (
+    <Pressable
+      onPress={() => onChange(!value)}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      hitSlop={8}
+      style={{
+        width: TRACK_W,
+        height: KNOB + INSET * 2,
+        borderRadius: (KNOB + INSET * 2) / 2,
+        backgroundColor: value ? t.accent : t.border,
+        justifyContent: "center",
+        paddingHorizontal: INSET,
+      }}
+    >
+      <Animated.View
+        style={{
+          width: KNOB,
+          height: KNOB,
+          borderRadius: KNOB / 2,
+          backgroundColor: t.onAccent,
+          transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, TRACK_W - KNOB - INSET * 2] }) }],
+        }}
+      />
+    </Pressable>
   );
 }

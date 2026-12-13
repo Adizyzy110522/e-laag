@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react-native";
+import { act, render, screen, within } from "@testing-library/react-native";
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { useFakeTiming } from "../../test/fakeTiming";
 import Home from "../../app/index";
@@ -13,6 +13,10 @@ jest.mock("expo-router", () => {
     useFocusEffect: (cb: () => void | (() => void)) => React.useEffect(cb, [cb]),
   };
 });
+// An update is waiting, so Home's update icon is there from the start.
+jest.mock("../data/updates", () => ({
+  useUpdates: () => ({ icon: "available", progress: 0, tapIcon: jest.fn() }),
+}));
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 
 beforeEach(() => {
@@ -38,4 +42,18 @@ test("at launch, each badge and icon waits below its spot, then has jumped up in
   row.forEach((el) => expect(pose(el)).toEqual({ y: TOP_POP.rise, o: 0 }));
   await act(async () => void jest.advanceTimersByTime(8000));
   items().forEach((el) => expect(pose(el)).toEqual({ y: 0, o: 1 }));
+});
+
+test("the update icon sits just left of Report to Dev, isn't part of the jump, and pops in once the row has landed", async () => {
+  await render(<Home />);
+  const wrap = within(screen.getByTestId("icons-wrap"));
+  const ids = wrap.getAllByTestId(/^(update-icon|top-pop-\d+)$/).map((el) => el.props.testID as string);
+  const n = items().length;
+  expect(ids).toEqual(["update-icon", `top-pop-${n - 2}`, `top-pop-${n - 1}`]);
+  const scale = () => (StyleSheet.flatten(screen.getByTestId("update-icon").props.style) as { transform: { scale: number }[] }).transform[0].scale;
+  expect(scale()).toBe(0);
+  await act(async () => void jest.advanceTimersByTime(8000)); // the row lands
+  expect(scale()).toBe(0);
+  await act(async () => void jest.advanceTimersByTime(1000)); // then the icon pops in
+  expect(scale()).toBe(1);
 });
