@@ -4,15 +4,21 @@ import { validateEvent, type EventInput } from "../../shared/events";
 import { newEventId } from "../../shared/ids";
 import { validateInquiry } from "../../shared/inquiries";
 import { validatePlace, type PlaceInput } from "../../shared/places";
+import { DATABASE_LIMIT_BYTES, isInstallId, type Stats } from "../../shared/stats";
 import { legacyBadges, validateTowns, type Town } from "../../shared/towns";
 import { checkToken, makeToken, verifyPassword } from "./auth";
 import { newPlaceId } from "./ids";
+import { countInstalls, recordInstall } from "./installs";
+import { readStorage } from "./storage";
 
 export interface Env {
   DB: D1Database;
   PHOTOS: R2Bucket;
   TOKEN_SECRET: string;
   OWNER_PASSWORD_HASH: string;
+  // Optional: a read-only Cloudflare analytics token and the account it reads, for storage stats.
+  CF_ANALYTICS_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
 }
 
 // Every answer is JSON, and never cached: apps must always see the latest places.
@@ -44,7 +50,20 @@ async function readVersion(db: D1Database): Promise<number> {
   return Number(row?.value ?? 0);
 }
 
-route("GET", "/v1/version", async (_req, env) => json({ version: await readVersion(env.DB) }));
+// E-Laag sends its anonymous install ID with this check, which is how Dev's stats count live
+// users and installs. Counting must never get in the way of the answer, so any failure (a junk
+// ID, the installs table not there yet) is ignored.
+route("GET", "/v1/version", async (req, env) => {
+  const id = req.headers.get("X-Install-Id");
+  if (isInstallId(id)) {
+    try {
+      await recordInstall(env.DB, id, Date.now());
+    } catch {
+      // Not counted this time; the version still goes out.
+    }
+  }
+  return json({ version: await readVersion(env.DB) });
+});
 
 // Every place, in the order they were added (rowid), with the version they belong to.
 // Version and places are read in one batch so they always match each other.
@@ -578,6 +597,23 @@ route("POST", "/v1/inquiries", async (req, env) => {
   return json({ inquiry: inquiryJson(row) }, 201);
 });
 
+// Dev's stats corner: how many E-Laag installs there are and how many are open right now,
+// plus how full the photo storage and the database are. Downloads stay 0 until the website
+// that counts them exists.
+route("GET", "/v1/stats", async (req, env) => {
+  const denied = await denyUnlessOwner(req, env);
+  if (denied) return denied;
+  const [counts, storage] = await Promise.all([countInstalls(env.DB, Date.now()), readStorage(env)]);
+  const stats: Stats = {
+    live: counts.live,
+    installs: counts.installs,
+    downloads: 0,
+    storage,
+    database: { bytes: counts.dbBytes, limitBytes: DATABASE_LIMIT_BYTES },
+  };
+  return json(stats);
+});
+
 // Up to 500 inquiries: open ones first (newest first), then done ones, so a burst of spam
 // can't push real open reports out of the list.
 route("GET", "/v1/inquiries", async (req, env) => {
@@ -599,6 +635,15 @@ route("PUT", "/v1/inquiries/:id", async (req, env, { id }) => {
     .first<InquiryRow>();
   if (!row) return json({ error: "not_found" }, 404);
   return json({ inquiry: inquiryJson(row) });
+});
+
+// Deletes one inquiry for good. Only the message goes; the send-limit counts stay as they were.
+route("DELETE", "/v1/inquiries/:id", async (req, env, { id }) => {
+  const denied = await denyUnlessOwner(req, env);
+  if (denied) return denied;
+  const row = await env.DB.prepare("DELETE FROM inquiries WHERE id = ? RETURNING id").bind(id).first();
+  if (!row) return json({ error: "not_found" }, 404);
+  return json({ ok: true });
 });
 
 async function dispatch(req: Request, env: Env): Promise<Response> {

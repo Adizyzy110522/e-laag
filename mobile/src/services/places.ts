@@ -102,11 +102,11 @@ export function cleanTowns(v: unknown, legacy?: unknown): Town[] {
 }
 
 // GETs one backend path as JSON, giving up after 10 seconds so weak signal can't hang it.
-async function getJson(path: string, doFetch: typeof fetch): Promise<unknown> {
+async function getJson(path: string, doFetch: typeof fetch, headers?: Record<string, string>): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await doFetch(`${API_URL}${path}`, { signal: controller.signal });
+    const res = await doFetch(`${API_URL}${path}`, { signal: controller.signal, ...(headers ? { headers } : {}) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
@@ -116,8 +116,10 @@ async function getJson(path: string, doFetch: typeof fetch): Promise<unknown> {
 
 // The backend's data version: a number that goes up whenever the owner changes a place.
 // Asking for it is tiny, so E-Laag can check often and only download places when it changed.
-export async function fetchVersion(doFetch: typeof fetch = fetch): Promise<number> {
-  const body = (await getJson("/v1/version", doFetch)) as { version?: unknown };
+// The anonymous install ID rides along, so Dev can count installs and who's on right now.
+export async function fetchVersion(doFetch: typeof fetch = fetch, installId?: string): Promise<number> {
+  const headers = installId ? { "X-Install-Id": installId } : undefined;
+  const body = (await getJson("/v1/version", doFetch, headers)) as { version?: unknown };
   if (typeof body?.version !== "number") throw new Error("bad version");
   return body.version;
 }

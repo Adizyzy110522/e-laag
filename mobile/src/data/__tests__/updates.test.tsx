@@ -110,7 +110,7 @@ async function mount({
 }) {
   const saved: DownloadSettings[] = [];
   const confirmMobile = jest.fn(confirm);
-  await render(
+  const view = await render(
     <PlacesProvider store={fakeStore()} fetchers={b.fetchers}>
       <UpdatesProvider
         getNetwork={n.getNetwork}
@@ -126,7 +126,7 @@ async function mount({
     </PlacesProvider>,
   );
   await flush();
-  return { saved, confirmMobile };
+  return { saved, confirmMobile, unmount: view.unmount };
 }
 
 const flush = () => act(async () => {});
@@ -405,5 +405,87 @@ describe("Settings stays in the loop during automatic downloads", () => {
     await flush();
     // the automatic run and one manual run: version asked at start-up + twice by applyUpdate
     expect(b.versionCalls).toBe(3);
+  });
+});
+
+describe("checking in every 5 minutes while E-Laag is on screen", () => {
+  const MIN = 60_000;
+  // React Native's test mock doesn't give AppState a plain currentState, so each test sets one
+  // and the original goes back afterwards.
+  const original = Object.getOwnPropertyDescriptor(AppState, "currentState");
+  const setAppState = (state: string) =>
+    Object.defineProperty(AppState, "currentState", { value: state, configurable: true, writable: true });
+  afterEach(() => {
+    if (original) Object.defineProperty(AppState, "currentState", original);
+    jest.useRealTimers();
+  });
+  // Moves the test clock and the timers forward together, then lets the checks finish.
+  const wait = async (ms: number) => {
+    clock += ms;
+    await act(async () => jest.advanceTimersByTime(ms));
+    await flush();
+  };
+
+  it("asks for the version every 5 minutes while active", async () => {
+    jest.useFakeTimers();
+    setAppState("active");
+    const b = backend(1);
+    await mount({ b, n: network("wifi") });
+    const start = b.versionCalls;
+    await wait(5 * MIN);
+    expect(b.versionCalls).toBe(start + 1);
+    await wait(5 * MIN);
+    expect(b.versionCalls).toBe(start + 2);
+  });
+
+  it("doesn't start a photo top-up on a timed check-in", async () => {
+    jest.useFakeTimers();
+    setAppState("active");
+    const b = backend(1);
+    const ph = photos();
+    let lookups = 0;
+    const isSaved = ph.isSaved;
+    ph.isSaved = async (url: string) => {
+      lookups++;
+      return isSaved(url);
+    };
+    await mount({ b, n: network("wifi"), ph });
+    await wait(1500); // the first run's check mark goes
+    const before = { lookups, versionCalls: b.versionCalls };
+    await wait(5 * MIN);
+    expect(b.versionCalls).toBe(before.versionCalls + 1);
+    expect(lookups).toBe(before.lookups);
+  });
+
+  it("still downloads a new version found on a timed check-in", async () => {
+    jest.useFakeTimers();
+    setAppState("active");
+    const b = backend(1);
+    await mount({ b, n: network("wifi") });
+    const contentBefore = b.contentCalls;
+    b.version = 2;
+    await wait(5 * MIN);
+    expect(b.contentCalls).toBe(contentBefore + 1);
+  });
+
+  it("stays quiet in the background", async () => {
+    jest.useFakeTimers();
+    setAppState("background");
+    const b = backend(1);
+    await mount({ b, n: network("wifi") });
+    const start = b.versionCalls;
+    await wait(5 * MIN);
+    expect(b.versionCalls).toBe(start);
+  });
+
+  it("stops once the screen is gone", async () => {
+    jest.useFakeTimers();
+    setAppState("active");
+    const b = backend(1);
+    const { unmount } = await mount({ b, n: network("wifi") });
+    const start = b.versionCalls;
+    await act(async () => unmount());
+    await wait(10 * MIN);
+    expect(b.versionCalls).toBe(start);
   });
 });

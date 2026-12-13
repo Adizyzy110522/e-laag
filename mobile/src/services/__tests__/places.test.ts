@@ -32,6 +32,16 @@ describe("fetchVersion", () => {
     expect(calls).toEqual([`${API_URL}/v1/version`]);
   });
 
+  it("sends the install ID as a header only when it has one", async () => {
+    const { fn } = fakeFetch(200, { version: 7 });
+    const id = "3f2b8c1e-9a4d-4e7f-8b2a-1c3d5e7f9a0b";
+    await fetchVersion(fn, id);
+    await fetchVersion(fn);
+    const headersOf = (i: number) => new Headers((fn as unknown as jest.Mock).mock.calls[i][1]?.headers);
+    expect(headersOf(0).get("X-Install-Id")).toBe(id);
+    expect(headersOf(1).has("X-Install-Id")).toBe(false);
+  });
+
   it("throws on a bad answer", async () => {
     await expect(fetchVersion(fakeFetch(500, {}).fn)).rejects.toThrow();
     await expect(fetchVersion(fakeFetch(200, { version: "x" }).fn)).rejects.toThrow();

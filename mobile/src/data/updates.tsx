@@ -266,7 +266,7 @@ export function UpdatesProvider({
   // Only a check that reached the backend counts towards the 5-minute wait, so opening the app
   // offline doesn't hold back the first real check.
   const check = useCallback(
-    async (force: boolean) => {
+    async (force: boolean, checkInOnly = false) => {
       if (checking.current) return;
       if (!force && lastCheck.current !== null && now() - lastCheck.current < RECHECK_MS) return;
       checking.current = true;
@@ -284,6 +284,9 @@ export function UpdatesProvider({
           allowed: allowed(settingsRef.current.network, k),
           updateWaiting: v > placesRef.current.version || unfinishedRef.current,
         });
+        // A timed check-in only downloads a new version; the photo top-up waits for the next
+        // open or return to the front, so it doesn't re-scan every photo every 5 minutes.
+        if (plan === "photos" && checkInOnly) return;
         if (plan !== "wait") void runJob(plan === "download" ? "update" : "photos", AUTO);
       } finally {
         checking.current = false;
@@ -291,14 +294,20 @@ export function UpdatesProvider({
     },
     [getNetwork, noteKind, now, runJob],
   );
-  // Check once on open, then whenever the app comes back to the front; follow the network.
+  // Check once on open, then whenever the app comes back to the front, and every 5 minutes
+  // while it stays on screen (that's what keeps someone counted as LIVE in Dev); follow the
+  // network. The timed check skips the 5-minute wait: the timer already is the wait.
   useEffect(() => {
     void check(true);
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") void check(false);
     });
+    const checkIn = setInterval(() => {
+      if (AppState.currentState === "active") void check(true, true);
+    }, RECHECK_MS);
     const stopWatching = watchNetwork(noteKind);
     return () => {
+      clearInterval(checkIn);
       sub.remove();
       stopWatching();
       clearTimeout(doneTimer.current);

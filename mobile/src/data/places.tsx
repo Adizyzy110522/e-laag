@@ -8,6 +8,7 @@ import bundled from "./bundled-places.json";
 import bundledEvents from "./bundled-events.json";
 import bundledTowns from "./bundled-towns.json";
 import { cleanEventList, cleanPlaceList, cleanTowns, fetchContent, fetchVersion, type Content } from "../services/places";
+import { getInstallId } from "./installId";
 
 // Where the phone keeps its last good copy of the places and events.
 const KEY = "elaag-content";
@@ -112,7 +113,10 @@ const realStore: PlaceStore = {
   },
 };
 
-const realFetchers: PlaceFetchers = { fetchVersion: () => fetchVersion(), fetchContent: () => fetchContent() };
+const realFetchers: PlaceFetchers = {
+  fetchVersion: () => fetchVersion(fetch, getInstallId()),
+  fetchContent: () => fetchContent(),
+};
 
 const read = (store: PlaceStore, key: string): unknown => {
   try {

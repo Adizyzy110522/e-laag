@@ -119,6 +119,28 @@ The signing itself lives in `shared/android/release-signing.gradle`. Each app ha
 `expo prebuild`. Moving a phone from a debug-signed copy to a release-signed one means uninstalling
 the old copy once.
 
+## Dev stats
+
+The three cards under your name on Dev's Home show how many people have E-Laag open right now,
+how many installs there are, and how much of the free 10 GB of photo storage is used. Tap one for
+the Stats screen, which splits storage between E-Laag's photos and the Cazmire Creates galleries (they share
+the same Cloudflare account) and shows the database size.
+
+The counts work on their own. E-Laag sends a random ID with its version check, made from nothing
+about the person or phone, and the backend counts the IDs it has seen. Someone counts as live if
+their app checked in during the last 10 minutes. Downloads stay at 0 until the website exists.
+
+Storage needs a read-only Cloudflare key, set up once. In the Cloudflare dashboard, go to My
+Profile, then API Tokens, and create a custom token with one permission, Account, Account
+Analytics, Read, limited to this account. Then, in `backend/`:
+
+```powershell
+npx wrangler secret put CF_ANALYTICS_TOKEN   # paste the token
+npx wrangler secret put CF_ACCOUNT_ID        # paste the account ID from the dashboard
+```
+
+Until both are set, the storage line shows a dash and the Stats screen says the key is missing.
+
 ## Finding your way around
 
 - `mobile/app/` has E-Laag's screens: Home, a town, a place, events, the report form and settings.

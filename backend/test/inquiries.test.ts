@@ -160,3 +160,29 @@ describe("PUT /v1/inquiries/:id", () => {
     expect((await put(inquiry.id, { done: true }, null)).status).toBe(401);
   });
 });
+
+describe("DELETE /v1/inquiries/:id", () => {
+  const del = (id: string, auth: string | null) =>
+    call(`/v1/inquiries/${id}`, { method: "DELETE", headers: auth ? { Authorization: auth } : {} });
+  const ids = async (auth: string) =>
+    ((await (await call("/v1/inquiries", { headers: { Authorization: auth } })).json()) as { inquiries: Inquiry[] }).inquiries.map(
+      (i) => i.id,
+    );
+
+  it("deletes one inquiry for good", async () => {
+    const { inquiry } = (await (await send(report)).json()) as { inquiry: Inquiry };
+    const auth = await signIn();
+    const res = await del(inquiry.id, auth);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(await ids(auth)).not.toContain(inquiry.id);
+  });
+
+  it("answers 404 and 401 where it should", async () => {
+    const { inquiry } = (await (await send(report)).json()) as { inquiry: Inquiry };
+    const auth = await signIn();
+    expect((await del("nope", auth)).status).toBe(404);
+    expect((await del(inquiry.id, null)).status).toBe(401);
+    expect(await ids(auth)).toContain(inquiry.id);
+  });
+});
