@@ -630,6 +630,7 @@ export default function Home() {
             q={q}
             onPickArea={(id) => leave(() => router.push(`/area/${id}`))}
             onPickPlace={(id) => leave(() => router.push(`/place/${id}`))}
+            onPickEvent={(id) => leave(() => router.push(`/event/${id}`))}
           />
         )}
       </Animated.View>

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { PanResponder, type PanResponderGestureState } from "react-native";
 import { Image } from "expo-image";
 import { useFakeTiming } from "../../../../test/fakeTiming";
-import { EVENTS, EventsCard, bannerPhotoMs, swipeTarget } from "../EventsCard";
+import { EVENTS, EventsCard, bannerPhoto, swipeTarget } from "../EventsCard";
 import { KEN_BURNS } from "../../KenBurns";
 import type { Event } from "../../../../../shared/events";
 
@@ -112,11 +112,6 @@ test("shrinking the list keeps a valid slide", async () => {
   expect(label()).toMatch(/^A,/);
 });
 
-test("prefetches every event image", async () => {
-  await render(ui(three));
-  expect(prefetch).toHaveBeenCalledWith(three.map((e) => e.images[0]), "disk");
-});
-
 // ---- review fixes ----
 test("hidden card lets touches through to what's underneath", async () => {
   const r = await render(ui(three, false));
@@ -222,7 +217,8 @@ test("a drag mid-fade cancels the fade", async () => {
   await release(0);
   await advance(EVENTS.settleMs + EVENTS.slideMs);
   expect(label()).toMatch(/^A,/);
-  expect(screen.getAllByTestId("events-slide")).toHaveLength(1);
+  // back to the current slide and the next one waiting below it
+  expect(screen.getAllByTestId("events-slide")).toHaveLength(2);
 });
 
 test("pan only claims up-and-down drags while visible with 2+ events", async () => {
@@ -333,15 +329,69 @@ test("it fades up out of view when hidden", async () => {
 });
 
 // ---- the live banner: events slide up, each one running its own slideshow ----
-test("the banner's timing: 7 s per event, a 700 ms slide, up to 3 photos sharing the 7 s", () => {
+test("the banner's timing: 7 s per event and a 700 ms slide", () => {
   expect(EVENTS.intervalMs).toBe(7000);
   expect(EVENTS.slideMs).toBe(700);
-  expect(EVENTS.maxPhotos).toBe(3);
-  // each photo's turn, crossfade included, is an even share of the 7 s
-  expect(bannerPhotoMs(1) + KEN_BURNS.fadeMs).toBe(7000);
-  expect(bannerPhotoMs(2) + KEN_BURNS.fadeMs).toBe(3500);
-  expect(bannerPhotoMs(3) + KEN_BURNS.fadeMs).toBeCloseTo(7000 / 3);
-  expect(bannerPhotoMs(9)).toBe(bannerPhotoMs(3));
+});
+
+// Option A: one photo per visit, so each photo gets the whole 7 s
+test("each visit shows the event's next photo, wrapping back to the cover", () => {
+  const e = ev("a", "A", ["https://img/1", "https://img/2", "https://img/3"]);
+  expect([0, 1, 2, 3].map((v) => bannerPhoto(e, v))).toEqual(["https://img/1", "https://img/2", "https://img/3", "https://img/1"]);
+});
+
+test("an event without photos has no banner photo", () => {
+  expect(bannerPhoto(ev("a", "A", []), 4)).toBeUndefined();
+});
+
+// Steps the clock in small pieces so each effect gets to run in between (one big jump doesn't)
+const step = async (ms: number) => {
+  for (let t = 0; t < ms; t += 250) await advance(Math.min(250, ms - t));
+};
+const currentPhoto = () => JSON.stringify(screen.getAllByTestId("kb-photo-base")[0].props.source);
+const withTwo = () => [ev("a", "A", ["https://img/a1", "https://img/a2"]), ev("b", "B")];
+
+test("the banner preloads each event's photo for this visit and its next one", async () => {
+  await render(ui(withTwo()));
+  expect(prefetch).toHaveBeenLastCalledWith(["https://img/a1", "https://img/a2", "https://img/b"], "disk");
+});
+
+test("an event shows one photo for its whole 7 s, and its next photo on its next visit", async () => {
+  await render(ui(withTwo()));
+  await step(EVENTS.intervalMs - 100);
+  expect(label()).toMatch(/^A,/);
+  expect(currentPhoto()).toContain("https://img/a1");
+  // on to B, then back to A (plus a little slack: each turn's clock starts at the end of a 250 ms step)
+  await step(100 + EVENTS.slideMs + EVENTS.intervalMs + EVENTS.slideMs + 500);
+  expect(label()).toMatch(/^A,/);
+  expect(currentPhoto()).toContain("https://img/a2");
+});
+
+test("a lone event crossfades through its photos every 7 s", async () => {
+  await render(ui([ev("a", "A", ["https://img/a1", "https://img/a2"])]));
+  await step(EVENTS.intervalMs + 100);
+  expect(currentPhoto()).toContain("https://img/a2");
+});
+
+// The blink: the main slide used to be re-filled with the new event (its photo reloading). Now the
+// slide that slides up is the very view that stays.
+test("the slide that slides up is the same view that stays (no remount at the handover)", async () => {
+  await render(ui(two));
+  await advance(EVENTS.intervalMs); // the slide begins
+  const arriving = screen.getByTestId("events-fade").unstable_fiber?.stateNode;
+  expect(arriving).toBeTruthy();
+  await advance(EVENTS.slideMs); // and lands
+  expect(label()).toMatch(/^B,/);
+  // compared as a yes/no: printing two native views in a failure message never finishes
+  expect(screen.getByTestId("events-current").unstable_fiber?.stateNode === arriving).toBe(true);
+});
+
+test("with two events, dragging shows both neighbours without a duplicate-key warning", async () => {
+  const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+  await render(ui(two));
+  await grant();
+  expect(screen.getAllByTestId("events-slide")).toHaveLength(3);
+  expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
 });
 
 test("the next event starts its slide-up exactly one card-height below, then takes over", async () => {
@@ -354,38 +404,29 @@ test("the next event starts its slide-up exactly one card-height below, then tak
   expect(ty("events-fade")).toBe(120); // parked just below the card (120 tall)
   expect(ty("events-current")).toBe(0);
   await advance(EVENTS.slideMs);
-  expect(screen.queryByTestId("events-fade")).toBeNull();
   expect(ty("events-current")).toBe(0);
   expect(label()).toMatch(/^B,/);
+  expect(ty("events-fade")).toBe(120); // and the one after it waits below in turn
+});
+
+// The rest of the blink: the arriving slide used to be created only as the slide began, while the
+// slide itself (run natively) started moving at once, so an empty strip rose for a frame or two.
+// Now the next event is drawn ahead, waiting out of sight just below the card.
+test("the next event is already drawn, waiting just below the card, before its turn", async () => {
+  const { StyleSheet } = require("react-native");
+  await render(ui(three));
+  const waiting = screen.getByTestId("events-fade");
+  const ty = (StyleSheet.flatten(waiting.props.style).transform as Record<string, number>[])[0].translateY;
+  expect(ty).toBe(120);
+  expect(screen.getAllByTestId("events-slide")).toHaveLength(2);
+});
+
+test("a lone event has nothing waiting below", async () => {
+  await render(ui([three[0]]));
+  expect(screen.queryByTestId("events-fade")).toBeNull();
 });
 
 const shownPhoto = () => JSON.stringify(screen.getAllByTestId("kb-photo-base")[0].props.source);
-
-test("two photos share the event's 7 s: the second shows halfway through", async () => {
-  await render(ui([ev("a", "A", ["https://img/1", "https://img/2"]), ev("b", "B")]));
-  await advance(3500);
-  expect(shownPhoto()).toContain("https://img/2");
-  expect(label()).toMatch(/^A,/);
-});
-
-test("the last photo stays until the next event slides up (no jump back to the cover)", async () => {
-  await render(ui([ev("a", "A", ["https://img/1", "https://img/2", "https://img/3"]), ev("b", "B")]));
-  for (let t = 0; t < EVENTS.intervalMs - 50; t += 250) await advance(Math.min(250, EVENTS.intervalMs - 50 - t));
-  expect(shownPhoto()).toContain("https://img/3");
-  expect(label()).toMatch(/^A,/);
-});
-
-test("an event with many photos shows only its first 3 on the banner", async () => {
-  const many = ["https://img/1", "https://img/2", "https://img/3", "https://img/4", "https://img/5"];
-  await render(ui([ev("a", "A", many), ev("b", "B")]));
-  const seen = new Set<string>();
-  for (let t = 0; t < EVENTS.intervalMs - 50; t += 250) {
-    await advance(250);
-    screen.getAllByTestId(/^kb-photo-/).forEach((el) => seen.add(JSON.stringify(el.props.source)));
-  }
-  expect([...seen].some((x) => x.includes("https://img/3"))).toBe(true);
-  expect([...seen].some((x) => x.includes("https://img/4") || x.includes("https://img/5"))).toBe(false);
-});
 
 test("a hidden banner's slideshow stands still", async () => {
   await render(ui([ev("a", "A", ["https://img/1", "https://img/2"])], false));

@@ -1,8 +1,23 @@
 import { areas, places } from "../mock";
 import { SEARCH_LIMIT, searchIndex } from "../search";
+import type { Event } from "../../../../shared/events";
+
+const now = new Date(2026, 11, 13, 9, 0);
+const sinulog: Event = {
+  id: "e1",
+  areaId: "bato",
+  title: "Bato Sinulog",
+  images: [],
+  start: "2027-01-25",
+  end: "2027-01-30",
+  details: "",
+  activities: [{ title: "Street Dancing", date: "2027-01-25", time: "8:00 AM", venue: "Plaza" }],
+  partnerPlaceIds: [],
+  sponsors: [],
+};
 
 test("empty or blank text matches nothing", () => {
-  expect(searchIndex("  ", areas, places)).toEqual({ areas: [], places: [] });
+  expect(searchIndex("  ", areas, places)).toEqual({ areas: [], events: [], places: [] });
 });
 
 test("area name matches the area and its places", () => {
@@ -26,5 +41,16 @@ test("caps places at 20", () => {
 });
 
 test("no match", () => {
-  expect(searchIndex("zzz", areas, places)).toEqual({ areas: [], places: [] });
+  expect(searchIndex("zzz", areas, places)).toEqual({ areas: [], events: [], places: [] });
+});
+
+test("finds events by title, town name and activity title", () => {
+  for (const q of ["sinulog", "BATO", "dancing"]) {
+    expect(searchIndex(q, areas, places, [sinulog], now).events.map((e) => e.id)).toEqual(["e1"]);
+  }
+});
+
+test("leaves out events that have ended", () => {
+  const over = { ...sinulog, start: "2026-12-01", end: "2026-12-05" };
+  expect(searchIndex("sinulog", areas, places, [over], now).events).toEqual([]);
 });

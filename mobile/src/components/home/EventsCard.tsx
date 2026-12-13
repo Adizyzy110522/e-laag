@@ -11,7 +11,6 @@ import { KEN_BURNS, KenBurns } from "../KenBurns";
 export const EVENTS = {
   intervalMs: 7000, // how long each event stays before the next slides up
   slideMs: 700, // the next event sliding up into place
-  maxPhotos: 3, // an event's first few photos share its time on the banner
   claimPx: 10, // how far a drag goes up or down before the banner takes it
   inMs: 650, // the card fading down into place, alongside the carousel's entry
   outMs: 250, // the card fading up out of view
@@ -36,23 +35,40 @@ export function swipeTarget(dy: number, vy: number, height: number): -1 | 0 | 1 
 const claimsDrag = (dx: number, dy: number) => Math.abs(dy) > EVENTS.claimPx && Math.abs(dy) > Math.abs(dx);
 
 /**
- * How long each photo shows before the next crossfades in, so that an event's photos (up to
- * `maxPhotos`) share its time on the banner evenly; one photo just zooms the whole time.
+ * The one photo an event shows on a given visit to the banner (0 = its first time round): each
+ * visit gets the next photo for its whole 7 s, back to the cover after the last. None without photos.
  */
-export const bannerPhotoMs = (n: number) => EVENTS.intervalMs / Math.min(Math.max(n, 1), EVENTS.maxPhotos) - KEN_BURNS.fadeMs;
+export const bannerPhoto = (e: Event, visit: number): string | undefined =>
+  e.images.length ? e.images[visit % e.images.length] : undefined;
 
 /** One event's photos and words. Text sits on a photo, so it's parchment in both themes. */
-function Slide({ e, where, label, active }: { e: Event; where: string; label: string; active: boolean }) {
+function Slide({
+  e,
+  photos,
+  lone = false,
+  where,
+  label,
+  active,
+}: {
+  e: Event;
+  /** This visit's photo (or, for a lone event, all its photos). */
+  photos: string[];
+  /** The only event on the banner: its photos take turns every 7 s instead. */
+  lone?: boolean;
+  where: string;
+  label: string;
+  active: boolean;
+}) {
   return (
     // the solid backing hides the slide below, even before this photo has loaded
     <View testID="events-slide" style={[StyleSheet.absoluteFill, s.slide]}>
-      {/* Its own slideshow of its first few photos, starting from the cover and staying on the
-          last one until the next event arrives; an event with no photos gets a calm calendar tile. */}
+      {/* This visit's photo slowly zooming for the whole 7 s (a lone event's photos take turns);
+          an event with no photos gets a calm calendar tile. */}
       <KenBurns
-        images={e.images.slice(0, EVENTS.maxPhotos)}
-        photoMs={bannerPhotoMs(e.images.length)}
+        images={photos}
+        photoMs={EVENTS.intervalMs - KEN_BURNS.fadeMs}
         active={active}
-        loop={false}
+        loop={lone}
         icon="calendar-star"
         style={StyleSheet.absoluteFill}
       />
@@ -115,20 +131,29 @@ export function EventsCard({
   const i = index < events.length ? index : 0;
   const count = events.length;
 
+  // How many turns each event has had on the banner, so its next turn shows its next photo. Kept in
+  // memory only: every launch starts again from the covers.
+  const visits = useRef<Record<string, number>>({});
+  const visitOf = (x: Event) => visits.current[x.id] ?? 0;
+  const turnDone = (x: Event | undefined) => {
+    if (x) visits.current[x.id] = (visits.current[x.id] ?? 0) + 1;
+  };
+
   // The drag handlers are made once, so they read the latest values from here
   const landing = useRef<number | null>(null); // where a swipe that's still gliding will land
   // Where the finger went down, and whether it has since moved too far for a tap
   const touch = useRef({ x: 0, y: 0, moved: false });
-  const now = useRef({ visible, count, i, height });
-  now.current = { visible, count, i, height };
+  const now = useRef({ visible, count, i, height, events });
+  now.current = { visible, count, i, height, events };
   const pan = useMemo(() => {
     const settle = (dy: number, vy: number) => {
-      const { visible: on, count: n, i: at, height: h } = now.current;
+      const { visible: on, count: n, i: at, height: h, events: list } = now.current;
       const t = on ? swipeTarget(dy, vy, h) : 0; // hidden mid-drag: just go back
       landing.current = (at + t + n) % n;
       Animated.timing(drag, { toValue: -t * h, duration: EVENTS.settleMs, easing: motion.ease, useNativeDriver: true }).start(
         () => {
           landing.current = null;
+          if (t !== 0) turnDone(list[at]); // the event swiped away has had its turn
           setIndex((at + t + n) % n);
           setDragging(false); // the slide moves back to the middle once it shows the new event (below)
           setSwipes((k) => k + 1);
@@ -160,11 +185,15 @@ export function EventsCard({
     if (coming === null) slideUp.setValue(0);
   }, [coming, slideUp]);
 
-  // Load every photo ahead, so the next event (and its slideshow) never arrives blank
+  // Load each event's photo for this turn and its next one ahead, so an event never arrives blank
   useEffect(() => {
-    const photos = events.flatMap((e) => e.images.slice(0, EVENTS.maxPhotos));
+    const photos = [...new Set(events.flatMap((e) => [bannerPhoto(e, visitOf(e)), bannerPhoto(e, visitOf(e) + 1)]))].filter(
+      (x): x is string => x !== undefined,
+    );
     if (photos.length) Image.prefetch(photos, "disk");
-  }, [events]);
+    // `visitOf` reads a ref; a new turn always comes with a new `i`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, i]);
 
   // Fade the whole card down into place (after any delay), or up out of view
   useEffect(() => {
@@ -189,6 +218,7 @@ export function EventsCard({
       fade = Animated.timing(slideUp, { toValue: 1, duration: EVENTS.slideMs, easing: motion.ease, useNativeDriver: true });
       fade.start(({ finished }) => {
         if (!finished) return;
+        turnDone(now.current.events[i]); // the event that slid away has had its turn
         setIndex(n);
         setComing(null);
       });
@@ -206,6 +236,37 @@ export function EventsCard({
   // "Happening today · Until Dec 14", or "Coming up · Jan 5" with the dates for one that hasn't started
   const where = (x: Event) => `${areaName(x.areaId)} · ${cardWhen(x, new Date())}`;
   const label = (x: Event) => cardLabel(x, new Date());
+  // This turn's photo, or all of them for a lone event (they take turns on their own)
+  const photosOf = (x: Event) => (count === 1 ? x.images : [bannerPhoto(x, visitOf(x))].filter((p): p is string => p !== undefined));
+  // The current event pushes up and away while the next one slides up from below
+  const slideOut = slideUp.interpolate({ inputRange: [0, 1], outputRange: [0, -height] });
+  const slideIn = slideUp.interpolate({ inputRange: [0, 1], outputRange: [height, 0] });
+  type Role = "current" | "neighbour" | "incoming";
+  const slide = (x: Event, key: string, role: Role, testID: string | undefined, offset: number) => ({
+    e: x,
+    key,
+    role,
+    testID,
+    offset,
+    photos: photosOf(x),
+  });
+  const below = events[(i + 1) % count];
+  const above = events[(i - 1 + count) % count];
+  const slides = [
+    slide(e, e.id, "current", "events-current", 0),
+    // while dragging: the previous event waits above, the next one below. The one below keeps its
+    // event's key, so a swipe up keeps its view; with two events the one above is the same event
+    // and needs a key of its own.
+    ...(dragging
+      ? [
+          slide(above, above.id === below.id ? `above-${above.id}` : above.id, "neighbour" as Role, undefined, -height),
+          slide(below, below.id, "neighbour" as Role, undefined, height),
+        ]
+      : []),
+    // The next event is drawn ahead, waiting out of sight below the card, so it's ready (photo and
+    // all) the moment it starts sliding up: made only as the slide began, it rose as an empty strip.
+    ...(count > 1 && !dragging ? [slide(below, below.id, "incoming", "events-fade", 0)] : []),
+  ];
 
   return (
     // While hidden, touches pass through to the search list below, and screen readers skip it
@@ -244,48 +305,40 @@ export function EventsCard({
         }}
         style={({ pressed }) => [s.card, { height }, pressed && { opacity: 0.9, transform: [{ scale: 0.985 }] }]}
       >
-        {/* The current slide always stays mounted (Android drops a touch whose view disappears),
-            and while dragging its neighbours wait above and below. This layer is always tied to
-            the drag value (put back to 0 after a swipe): swapping it for a plain 0 can leave the
-            slide parked off the card on Android. */}
+        {/* Every slide lives in this one layer, keyed by its event, so the slide that slides up is
+            the very view that stays once it lands (re-filling the old one made its photo reload,
+            which blinked). The current slide always stays mounted (Android drops a touch whose
+            view disappears); while dragging its neighbours wait above and below. The layer is
+            always tied to the drag value, and each slide to the slide-up value (both put back to
+            0 afterwards): swapping either for a plain 0 can leave a slide parked off the card on
+            Android. */}
         <Animated.View testID="events-drag" style={[StyleSheet.absoluteFill, { transform: [{ translateY: drag }] }]}>
-          <Animated.View
-            testID="events-current"
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                // pushed up and away while the next event slides up. Always tied to the slide
-                // value (put back to 0 at each handover), for the same Android reason as above
-                transform: [{ translateY: slideUp.interpolate({ inputRange: [0, 1], outputRange: [0, -height] }) }],
-              },
-            ]}
-          >
-            <Slide e={e} where={where(e)} label={label(e)} active={visible} />
-            {dragging &&
-              [-1, 1].map((d) => {
-                const x = events[(i + d + count) % count];
-                return (
-                  // the previous event waits above, the next one below
-                  <View key={d} style={{ position: "absolute", left: 0, right: 0, top: d * height, height }}>
-                    <Slide e={x} where={where(x)} label={label(x)} active={false} />
-                  </View>
-                );
-              })}
-          </Animated.View>
+          {slides.map((x) => (
+            <Animated.View
+              key={x.key}
+              testID={x.testID}
+              pointerEvents={x.role === "incoming" ? "none" : "auto"}
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: x.offset,
+                height,
+                transform: [{ translateY: x.role === "incoming" ? slideIn : slideOut }],
+              }}
+            >
+              <Slide
+                e={x.e}
+                photos={x.photos}
+                lone={count === 1}
+                where={where(x.e)}
+                label={label(x.e)}
+                // the arriving slide's zoom starts once it lands, so its photo never jumps at the handover
+                active={x.role === "current" && visible}
+              />
+            </Animated.View>
+          ))}
         </Animated.View>
-        {top && !dragging && (
-          <Animated.View
-            testID="events-fade"
-            pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              { transform: [{ translateY: slideUp.interpolate({ inputRange: [0, 1], outputRange: [height, 0] }) }] },
-            ]}
-          >
-            {/* Its slideshow starts once it lands, so its cover never jumps at the handover */}
-            <Slide e={top} where={where(top)} label={label(top)} active={false} />
-          </Animated.View>
-        )}
         {count > 1 && (
           <View style={s.dots}>
             {events.map((x, k) => (
