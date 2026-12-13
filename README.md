@@ -1,134 +1,130 @@
 # E-Laag
 
-A free, offline-first tour guide app for places in Leyte, by Cazmire Creates. Built with Expo SDK 58
-(React Native 0.88, expo-router, TypeScript) and a Cloudflare Worker backend.
+E-Laag is a free tour guide app for Leyte, made by Cazmire Creates. "Laag" is Bisaya for going out
+on a trip. The app works offline: the map of Region 8, its roads and its towns ship inside it, and
+places, events and photos are saved on the phone once they've downloaded.
 
-- [`mobile/`](mobile/): E-Laag, the app people use.
-- [`dev/`](dev/): E-laag: Dev, the owner's app for towns, places, events and photos.
-- [`backend/`](backend/): the API both apps talk to (Cloudflare Workers, D1, R2).
-- [`shared/`](shared/): code the apps and the backend share.
+It's built with Expo (SDK 58, React Native, TypeScript) and a small Cloudflare Worker backend. The
+repo holds four parts:
 
-The setup steps below are written for `mobile/`; `dev/` is set up the same way.
+| Folder | What it is |
+|---|---|
+| [`mobile/`](mobile/) | E-Laag, the app people use |
+| [`dev/`](dev/) | E-laag: Dev, where the owner adds towns, places, events and photos |
+| [`backend/`](backend/) | the API both apps talk to (Workers, D1, R2) |
+| [`shared/`](shared/) | code the apps and the backend have in common |
 
-## Set up on a new Windows laptop
+## Setting up on Windows
 
-### 1. Install the tools
+These steps use `mobile/`. Setting up `dev/` works the same way.
 
-| Tool | Version used | Notes |
+### Tools
+
+| Tool | Version | Notes |
 |---|---|---|
-| Git for Windows | any recent | Line endings: keep the default (`core.autocrlf=true`). |
-| Node.js | **24.x** (see [`mobile/.nvmrc`](mobile/.nvmrc)) | npm 11 comes with it. |
-| JDK | the `jbr` bundled with Android Studio (or JDK 17+) | Set `JAVA_HOME` to it. |
-| Android SDK | platform `android-37`, NDK `27.1.12297006`, **CMake 3.31.6** | Put it at a path **without spaces**, like `C:\Android\Sdk` (see below). Set `ANDROID_HOME` to it and add `%ANDROID_HOME%\platform-tools` and `%ANDROID_HOME%\emulator` to `PATH`. Gradle downloads build-tools 37 by itself. |
+| Git for Windows | any recent | keep the default line endings (`core.autocrlf=true`) |
+| Node.js | 24.x ([`mobile/.nvmrc`](mobile/.nvmrc)) | comes with npm 11 |
+| JDK | Android Studio's bundled `jbr`, or JDK 17+ | point `JAVA_HOME` at it |
+| Android SDK | platform `android-37`, NDK `27.1.12297006`, CMake 3.31.6 | install it at `C:\Android\Sdk`, set `ANDROID_HOME`, and add `platform-tools` and `emulator` to `PATH` |
 
-You can install the SDK packages from Android Studio (**SDK Manager → SDK Tools → Show Package Details**)
-or with `sdkmanager` (in the SDK's `cmdline-tools`).
+Install the SDK packages from Android Studio (SDK Manager → SDK Tools → Show Package Details) or
+with `sdkmanager`. In PowerShell, `sdkmanager.bat` splits package names at the `;`, so list them in
+a text file, one per line, and run `sdkmanager --package_file=packages.txt`.
 
-- **PowerShell note:** `sdkmanager.bat` splits package names at `;`. Put the packages in a text file,
-  one per line, and run `sdkmanager --package_file=packages.txt`.
+Don't put the SDK in a folder with a space in its path. Android Studio's default,
+`%LOCALAPPDATA%\Android\Sdk`, has one whenever your Windows username does. The C++ build then calls
+the compiler by its short DOS name, clang stops treating it as the C++ compiler, and linking fails
+with hundreds of `undefined symbol: std::__ndk1::...` errors. Use `C:\Android\Sdk`, and set the same
+path in Android Studio (Settings → Languages & Frameworks → Android SDK) so it doesn't download a
+second copy.
 
-> **The SDK path must not contain spaces.** Android Studio's default, `%LOCALAPPDATA%\Android\Sdk`,
-> has a space in it when your Windows username does (like `C:\Users\First Last\...`). Then the C++
-> build calls the compiler by its short DOS name (`CLANG_~1.EXE`), clang no longer knows it's the
-> C++ compiler, and linking fails with hundreds of `undefined symbol: std::__ndk1::...` errors.
-> Use `C:\Android\Sdk`, and set it in Android Studio under **Settings → Languages & Frameworks →
-> Android SDK → Android SDK Location** so it doesn't download a second copy somewhere else.
-
-### 2. Clone to a SHORT path
+### Clone
 
 ```powershell
-git clone https://github.com/Adizyzy110522/e-laag.git C:\dev\cazmire-tourguide
-cd C:\dev\cazmire-tourguide
+git clone https://github.com/Adizyzy110522/e-laag.git C:\dev\e-laag
+cd C:\dev\e-laag
 ```
 
-> **Keep the path short (like `C:\dev\...`).** The Android C++ build (react-native-screens etc.)
-> fails past Windows' 260-character path limit when the repo lives deep under `Documents`.
-> Mapping a drive with `subst` doesn't help, because autolinking resolves the real path.
+Keep the repo at a short path like this one. Deep inside `Documents`, the Android C++ build runs
+past Windows' 260-character path limit. Mapping a drive letter with `subst` doesn't get around it.
 
-### 3. Install and run
+### Install, test, build
 
 ```powershell
 cd mobile
-npm ci                      # exact versions from package-lock.json
-npm test                    # jest; everything should pass
-npx tsc --noEmit            # type check
-npx expo prebuild --platform android   # creates android/ (it's generated, not in git)
+npm ci                                  # exact versions from package-lock.json
+npm test                                # everything should pass
+npx tsc --noEmit                        # type check
+npx expo prebuild --platform android    # generates android/, which isn't in git
 ```
 
-Before the first native build, create `mobile/android/local.properties` so the build uses the SDK
-path above and CMake 3.31.6:
+Before the first native build, create `mobile/android/local.properties`:
 
 ```properties
 sdk.dir=C\:/Android/Sdk
 cmake.dir=C\:/Android/Sdk/cmake/3.31.6
 ```
 
-CMake 3.22.1 (the default) comes with an old `ninja` that fails with "Filename longer than 260
-characters" on gesture-handler's generated files, even with Windows long paths turned on. 3.31.6
-doesn't. If you ever delete `android/`, create this file again.
+The CMake line matters. The default CMake 3.22.1 ships an old `ninja` that fails with "Filename
+longer than 260 characters" on gesture-handler's generated files, even with long paths turned on.
+If you ever delete `android/`, you'll need this file again.
 
-Then build and install:
+Then plug in a phone with USB debugging on (or start an emulator) and run:
 
 ```powershell
-npm run android             # = expo run:android: builds the native app and installs it
+npm run android
 ```
 
-- A full first native build takes about **30 minutes**. Later builds take a couple of minutes.
-- Plug a phone in (USB debugging on) or start an emulator first (Android Studio → **Device Manager**).
-  `adb devices` should list it.
-- Run only one build at a time. Two builds at once (say, one in VS Code and one in Android Studio)
-  write into the same `.cxx` folders and can fail with odd CMake errors such as
-  `CMAKE_RC_COMPILER not set`. Stop the extra one and build again.
-- After the first install, day-to-day you only need `npx expo start --dev-client`. With a phone on USB,
-  also run `adb reverse tcp:8081 tcp:8081`, again after every replug. Code changes hot-reload, and only
-  native changes need `npm run android` again.
-- **After changing the SDK location or CMake version**, delete the old C++ build caches before
-  building again: `mobile/android/app/.cxx` and every `mobile/node_modules/*/android/.cxx`. They
-  remember the old paths.
+The first build takes about half an hour; after that it's a couple of minutes. For everyday work
+you only need `npx expo start --dev-client`, since code changes reload on their own. With a phone on
+USB, run `adb reverse tcp:8081 tcp:8081` too, and again each time you replug it.
 
-### 4. Phone tips
+A few things that have bitten before:
 
-- **Infinix / Xiaomi:** after turning on Developer options, also enable **USB debugging**, then accept
-  the "Allow USB debugging?" prompt on the phone.
-- **Phone not listed** although Windows sees it: run `adb kill-server` and then `adb start-server`.
-- **Install fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`:** a build signed with a different key is
-  already on the phone. Uninstall it first (`adb uninstall com.cazmire.elaag`); this deletes its data.
+- Run one build at a time. Two at once (VS Code and Android Studio, say) write into the same `.cxx`
+  folders and fail with odd CMake errors like `CMAKE_RC_COMPILER not set`.
+- If you change the SDK location or the CMake version, delete `mobile/android/app/.cxx` and every
+  `mobile/node_modules/*/android/.cxx` first. They remember the old paths.
+- On Infinix and Xiaomi phones, turning on Developer options isn't enough: switch on USB debugging
+  too and accept the prompt on the phone.
+- If Windows sees the phone but `adb devices` doesn't, run `adb kill-server` then `adb start-server`.
+- `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means a copy signed with a different key is already
+  installed. Uninstall it (`adb uninstall com.cazmire.elaag`), which also deletes its data.
 
-## Build APKs for a phone
+## Building APKs
 
-Run this in a terminal you can see, so Gradle's live progress bar shows:
+From the repo root, in a terminal you can watch:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build-apks.ps1            # both apps
-powershell -ExecutionPolicy Bypass -File .\build-apks.ps1 -Only dev  # just E-Laag Dev
+powershell -ExecutionPolicy Bypass -File .\build-apks.ps1 -Only dev  # just E-laag: Dev
 ```
 
-It shows a step counter for each app, then copies `E-Laag.apk` and `E-Laag-Dev.apk` to the
-Desktop, and plays a tone and a voice when it's done (or failed).
+It builds each app in turn, copies `E-Laag.apk` and `E-Laag-Dev.apk` to the Desktop, and plays a
+sound when it's done.
 
 ### The release key
 
-Both apps are signed with one private release key. Phone installers (Infinix's, for one) reject
-apps signed with Android's public debug key, and app stores need a private key too. So the build
-script refuses to hand over a debug-signed APK.
+Both apps are signed with one private key. Phone installers (Infinix's, for one) refuse apps signed
+with Android's public debug key, and app stores won't take them either, so the build script stops if
+an APK comes out debug-signed.
 
-- **Once per PC:** `powershell -ExecutionPolicy Bypass -File .\make-release-key.ps1`, and type a
-  password. It creates `%USERPROFILE%\.elaag\elaag-release.jks` and puts the `ELAAG_RELEASE_*`
-  settings in `%USERPROFILE%\.gradle\gradle.properties`. Neither is in the repo.
-- **Back up the key file and its password** outside the PC. Every update must be signed with the same
-  key: without it, installed copies can't be updated.
-- `shared/android/release-signing.gradle` does the signing. Each app's `withReleaseSigning` config
-  plugin applies it in `android/app/build.gradle`, so it survives `expo prebuild`.
-- Switching from the debug key to the release key means uninstalling the old copy once (see
-  `INSTALL_FAILED_UPDATE_INCOMPATIBLE` above).
+To set the key up on a new PC, run `make-release-key.ps1` once and type a password. The key goes in
+`%USERPROFILE%\.elaag\elaag-release.jks` and its settings in `%USERPROFILE%\.gradle\gradle.properties`,
+both outside the repo. Keep a backup of the key file and its password somewhere other than the PC:
+every update has to be signed with the same key, and installed copies can't be updated without it.
 
-## Where things are
+The signing itself lives in `shared/android/release-signing.gradle`. Each app has a small
+`withReleaseSigning` config plugin that hooks it into `android/app/build.gradle`, so it survives
+`expo prebuild`. Moving a phone from a debug-signed copy to a release-signed one means uninstalling
+the old copy once.
 
-- `mobile/app/`: screens (expo-router): Home, area, place, report, settings.
-- `mobile/src/`: components, map engine (offline tiles, routing, GPS), theme, sample data.
-- `mobile/assets/map/`: the bundled offline map of Region 8 (tiles, roads, towns, glyphs).
-- `mobile/docs/superpowers/`: design specs and implementation plans, one per feature.
-- `dev/app/`: Dev's screens: Home, Municipalities, a town's places, the place and event editors.
-- `backend/src/` and `backend/migrations/`: the API and its D1 database tables.
-- `shared/`: places, events and towns (with their checks), the theme, and the release signing.
-- `CLAUDE.md`: project context and conventions, for working with Claude Code.
+## Finding your way around
+
+- `mobile/app/` has E-Laag's screens: Home, a town, a place, events, the report form and settings.
+- `mobile/src/` has the components, the offline map (tiles, routing, GPS) and the theme.
+- `mobile/assets/map/` is the bundled map of Region 8.
+- `dev/app/` has Dev's screens: Municipalities, a town's places, and the place and event editors.
+- `backend/src/` is the API, and `backend/migrations/` its database tables.
+- `mobile/docs/superpowers/` holds a design note and a plan for each feature.
+- `CLAUDE.md` is the project brief for working on it with Claude Code.
