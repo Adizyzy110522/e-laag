@@ -87,6 +87,18 @@ npm run android             # = expo run:android: builds the native app and inst
 - **Install fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`:** a build signed with a different key is
   already on the phone. Uninstall it first (`adb uninstall com.cazmire.elaag`); this deletes its data.
 
+## Build APKs for a phone
+
+Run this in a terminal you can see, so Gradle's live progress bar shows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build-apks.ps1            # both apps
+powershell -ExecutionPolicy Bypass -File .\build-apks.ps1 -Only dev  # just E-Laag Dev
+```
+
+It shows a step counter for each app, then copies `E-Laag.apk` and `E-Laag-Dev.apk` to the
+Desktop, and plays a tone and a voice when it's done (or failed).
+
 ## Where things are
 
 - `mobile/app/`: screens (expo-router): Home, area, place, report, settings.
