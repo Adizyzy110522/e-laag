@@ -99,6 +99,22 @@ powershell -ExecutionPolicy Bypass -File .\build-apks.ps1 -Only dev  # just E-La
 It shows a step counter for each app, then copies `E-Laag.apk` and `E-Laag-Dev.apk` to the
 Desktop, and plays a tone and a voice when it's done (or failed).
 
+### The release key
+
+Both apps are signed with one private release key. Phone installers (Infinix's, for one) reject
+apps signed with Android's public debug key, and app stores need a private key too. So the build
+script refuses to hand over a debug-signed APK.
+
+- **Once per PC:** `powershell -ExecutionPolicy Bypass -File .\make-release-key.ps1`, and type a
+  password. It creates `%USERPROFILE%\.elaag\elaag-release.jks` and puts the `ELAAG_RELEASE_*`
+  settings in `%USERPROFILE%\.gradle\gradle.properties`. Neither is in the repo.
+- **Back up the key file and its password** outside the PC. Every update must be signed with the same
+  key: without it, installed copies can't be updated.
+- `shared/android/release-signing.gradle` does the signing. Each app's `withReleaseSigning` config
+  plugin applies it in `android/app/build.gradle`, so it survives `expo prebuild`.
+- Switching from the debug key to the release key means uninstalling the old copy once (see
+  `INSTALL_FAILED_UPDATE_INCOMPATIBLE` above).
+
 ## Where things are
 
 - `mobile/app/`: screens (expo-router): Home, area, place, report, settings.
