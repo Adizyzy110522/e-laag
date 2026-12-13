@@ -7,7 +7,7 @@ import { fonts, type, useTheme } from "../src/theme/brand";
 import { SearchField } from "../src/components/ui";
 import { Reveal } from "../src/components/Reveal";
 import { AreaEventCard } from "../src/components/event/AreaEventCard";
-import { areas } from "../src/data/mock";
+import { townName } from "../src/data/towns";
 import { usePlaces } from "../src/data/places";
 import { allEvents, areaEventLabel } from "../src/data/events";
 import type { Event } from "../../shared/events";
@@ -25,7 +25,7 @@ export default function AllEventsScreen() {
   const router = useRouter();
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const { events } = usePlaces();
+  const { events, towns } = usePlaces();
   const [q, setQ] = useState("");
   const [runKey, setRunKey] = useState(0); // bumped on return, so the fade-up plays again
   const [entered, setEntered] = useState(false); // after the intro, cards from filtering appear without delay
@@ -33,7 +33,7 @@ export default function AllEventsScreen() {
   const leaving = useRef(false);
   const firstFocus = useRef(true);
 
-  const town = (e: Event) => areas.find((a) => a.id === e.areaId)?.name ?? "";
+  const town = (e: Event) => townName(towns, e.areaId);
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const hit = (e: Event) =>

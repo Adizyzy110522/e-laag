@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { AREAS, type Place } from "../../../shared/places";
+import type { Place } from "../../../shared/places";
 import { EVENT_PARTNERS_MAX } from "../../../shared/events";
 import { radius, spacing, type, useTheme } from "../theme";
 
 const tidy = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-const townName = (areaId: string) => AREAS.find((a) => a.id === areaId)?.name ?? "";
 
 // The places taking part in an event. With nothing typed it lists the event's own town; search
 // by name to find a place anywhere. Tap the × on a chip to take it off. A partner whose place was
@@ -15,11 +14,14 @@ const townName = (areaId: string) => AREAS.find((a) => a.id === areaId)?.name ??
 export function PartnerPicker({
   places,
   areaId,
+  townName,
   value,
   onChange,
 }: {
   places: Place[] | "loading" | "failed";
   areaId: string;
+  /** A town's name from its id, from the stored town list. */
+  townName: (areaId: string) => string;
   value: string[];
   onChange: (ids: string[]) => void;
 }) {

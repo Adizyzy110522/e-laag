@@ -7,6 +7,7 @@ import {
   FlatList,
   Keyboard,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -19,7 +20,6 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, radius, type, useTheme } from "../src/theme/brand";
 import { Card, SearchField } from "../src/components/ui";
-import { areas } from "../src/data/mock";
 import { usePlaces } from "../src/data/places";
 import { dateKey, homeEvents } from "../src/data/events";
 import { Carousel, CAROUSEL, carouselItems } from "../src/components/home/Carousel";
@@ -27,7 +27,7 @@ import { AreasHandle } from "../src/components/home/AreasHandle";
 import { SearchIndex } from "../src/components/home/SearchIndex";
 import { EventsCard, EVENTS } from "../src/components/home/EventsCard";
 import { Badges } from "../src/components/home/Badges";
-import { badgeAreas } from "../src/data/badges";
+import { townName } from "../src/data/towns";
 import { popStyle, popTiming } from "../src/components/home/topPop";
 import { UpdateIcon } from "../src/components/home/UpdateIcon";
 
@@ -48,6 +48,8 @@ const pickOther = (cur: string) => {
 const background: ImageSource | null = null;
 
 const GREET_H = 46; // greeting line height
+// Room kept at the bottom for the Show Areas handle, so the area cards never slide under it.
+const AREAS_HANDLE_SPACE = 110;
 const PAD = 20; // one side margin for everything on Home: badges, icons, search, banner, results
 const GAP = 32; // the least space above and below the events banner
 const inOut = Easing.bezier(0.65, 0, 0.35, 1); // "easy ease": slow start, slow end
@@ -99,9 +101,9 @@ export default function Home() {
     setModeState(m);
   }, []);
   const [introSettled, setIntroSettled] = useState(false); // the search bar's own intro is done
-  const { places, events, badges } = usePlaces();
+  const { places, events, towns, areas } = usePlaces();
   // The town badges as the owner set them in Dev: order, hidden ones left out, logos.
-  const badgeRow = useMemo(() => badgeAreas(areas, badges), [badges]);
+  const badgeRow = areas; // the shown towns, in the owner's order
   // The top row jumping up into place at launch: each badge, then support, then settings
   const popCount = badgeRow.length + 2;
   const popN = useRef(popCount);
@@ -423,11 +425,11 @@ export default function Home() {
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return [];
-    const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
+    const areaName = (id: string) => townName(towns, id);
     return places.filter((p) =>
       `${p.name} ${p.category} ${areaName(p.areaId)}`.toLowerCase().includes(s),
     );
-  }, [q, places]);
+  }, [q, places, towns]);
 
   // ---- positions ----
   // the greeting and search bar sit near the top, with some room under the badges and icons row
@@ -516,7 +518,7 @@ export default function Home() {
   // it shows only while Home is at rest, and enters and leaves on the carousel's own cue
   // (after the intro, after the area cards go, after search closes)
   const eventsVisible = carouselVisible && mode === "idle" && !isOpen;
-  const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
+  const areaName = (id: string) => townName(towns, id);
 
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
@@ -828,7 +830,8 @@ export default function Home() {
         />
       </View>
 
-      {/* Area cards (square corners): rise in, and drift up and out when leaving */}
+      {/* Area cards (square corners): rise in, and drift up and out when leaving. The owner can
+          show any number of towns, so the cards scroll, stopping above the Show Areas handle. */}
       <View
         testID="areas-panel"
         pointerEvents={isOpen ? "auto" : "none"}
@@ -837,17 +840,27 @@ export default function Home() {
           top: barBottom + 24, // just below the search bar, which stays at the top
           left: PAD,
           right: PAD,
-          gap: 16,
+          bottom: insets.bottom + AREAS_HANDLE_SPACE,
         }}
       >
+        <ScrollView testID="areas-scroll" contentContainerStyle={{ gap: 16, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
+        {areas.length === 0 ? (
+          <Animated.Text testID="areas-empty" style={[type.body, { color: t.textSecondary, opacity: open }]}>
+            No towns yet.
+          </Animated.Text>
+        ) : null}
         {areas.map((a, i) => {
+          // Each card starts a little after the one above: 0.12 apart as tuned for a few towns,
+          // closer together for many, so the last card still finishes fading in.
+          const step = areas.length > 1 ? Math.min(0.12, 0.45 / (areas.length - 1)) : 0.12;
           const p = open.interpolate({
-            inputRange: [i * 0.12, i * 0.12 + 0.55],
+            inputRange: [i * step, i * step + 0.55],
             outputRange: [0, 1],
             extrapolate: "clamp",
           });
+          const outStep = areas.length > 1 ? Math.min(0.12, 0.4 / (areas.length - 1)) : 0.12;
           const out = exit.interpolate({
-            inputRange: [i * 0.12, i * 0.12 + 0.6],
+            inputRange: [i * outStep, i * outStep + 0.6],
             outputRange: [0, 1],
             extrapolate: "clamp",
           });
@@ -886,6 +899,7 @@ export default function Home() {
             </Animated.View>
           );
         })}
+        </ScrollView>
       </View>
 
       {/* Swipe up (or tap) for the areas; the arrow bobs while closed */}

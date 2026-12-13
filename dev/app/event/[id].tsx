@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AREAS, type Place } from "../../../shared/places";
+import type { Place } from "../../../shared/places";
 import { EVENT_DETAILS_MAX, EVENT_IMAGES_MAX, EVENT_SPONSORS_MAX, eventDays, validateEvent } from "../../../shared/events";
 import { ApiError } from "../../src/api";
 import { ActivityEditor } from "../../src/components/ActivityEditor";
 import { DateField } from "../../src/components/DateField";
 import { ChipPicker, ListEditor, Section } from "../../src/components/form";
 import { PartnerPicker } from "../../src/components/PartnerPicker";
+import { useTowns } from "../../src/useTowns";
 import { PhotoPicker } from "../../src/components/PhotoPicker";
 import { Button, ErrorText, Field } from "../../src/components/ui";
 import { emptyEventForm, eventToForm, formToInput, outOfRangeActivities, type EventForm } from "../../src/eventForm";
@@ -16,7 +17,6 @@ import { useSession } from "../../src/session";
 import { shrinkPhoto, uploadAll } from "../../src/upload";
 import { radius, spacing, type, useTheme } from "../../src/theme";
 
-const AREA_OPTIONS = AREAS.map((a) => ({ value: a.id, label: a.name }));
 
 // An on/off chip, the same look as the Badges screen's SHOWN / HIDDEN: filled red while on.
 function ToggleChip({ testID, on, label, a11y, onPress }: { testID: string; on: boolean; label: string; a11y: string; onPress: () => void }) {
@@ -45,6 +45,9 @@ export default function EventEditor() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { api, signOut, token } = useSession();
+  // Every listed town, hidden ones marked, so the owner can fill a town before showing it.
+  const { towns, nameOf } = useTowns();
+  const areaOptions = towns.map((x) => ({ value: x.id, label: x.shown ? x.name : `${x.name} (hidden)` }));
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === "new";
 
@@ -248,7 +251,7 @@ export default function EventEditor() {
 
           <Field testID="field-title" label="Title *" value={form.title} onChangeText={(s) => set("title", s)} placeholder="Bato Town Fiesta" error={err("title")} />
           <Section label="Town *" error={err("areaId")}>
-            <ChipPicker idPrefix="area" options={AREA_OPTIONS} value={form.areaId} onChange={(v) => set("areaId", v)} />
+            <ChipPicker idPrefix="area" options={areaOptions} value={form.areaId} onChange={(v) => set("areaId", v)} />
           </Section>
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             <DateField testID="date-start" label="Starts *" value={form.start} onChange={(v) => set("start", v)} error={err("start")} />
@@ -289,7 +292,7 @@ export default function EventEditor() {
             <ActivityEditor rows={form.activities} days={days} outside={outside} errors={errors} onChange={(v) => set("activities", v)} />
           </Section>
           <Section label="Partner places" hint="Restobars, food stalls and other places taking part." error={err("partnerPlaceIds")}>
-            <PartnerPicker places={places} areaId={form.areaId} value={form.partnerPlaceIds} onChange={(v) => set("partnerPlaceIds", v)} />
+            <PartnerPicker places={places} areaId={form.areaId} townName={nameOf} value={form.partnerPlaceIds} onChange={(v) => set("partnerPlaceIds", v)} />
           </Section>
           <Section label="Sponsors" error={err("sponsors") ?? Object.entries(errors).find(([k]) => k.startsWith("sponsors."))?.[1]}>
             <ListEditor id="sponsors" items={form.sponsors} onChange={(v) => set("sponsors", v)} placeholder="Sponsor name" max={EVENT_SPONSORS_MAX} />

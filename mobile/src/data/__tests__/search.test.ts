@@ -1,4 +1,8 @@
-import { areas, places } from "../mock";
+import { places } from "../mock";
+import { ORIGINAL_TOWNS } from "../../../../shared/towns";
+
+// The sample places sit in the three first towns.
+const areas = ORIGINAL_TOWNS.map((t) => ({ id: t.id, name: t.name, image: "" }));
 import { SEARCH_LIMIT, searchIndex } from "../search";
 import type { Event } from "../../../../shared/events";
 

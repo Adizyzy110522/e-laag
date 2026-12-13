@@ -1,0 +1,8 @@
+{
+  "version": 32,
+  "towns": [
+    { "id": "matalom", "name": "Matalom", "shown": true },
+    { "id": "bato", "name": "Bato", "shown": true },
+    { "id": "hilongos", "name": "Hilongos", "shown": true }
+  ]
+}

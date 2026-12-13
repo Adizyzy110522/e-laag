@@ -1,0 +1,24 @@
+// Signs release builds of E-Laag and E-Laag Dev with the owner's private release key (one key for
+// both apps). Phones and app stores trust an app by this key, and every update must carry the same
+// one, so it never goes in the repo:
+//   - the key file sits in %USERPROFILE%\.elaag\elaag-release.jks
+//   - the four ELAAG_RELEASE_* settings (where the key is, its alias and password) sit in
+//     %USERPROFILE%\.gradle\gradle.properties
+// make-release-key.ps1 (in the repo root) sets both up, once per PC.
+//
+// On a PC without them, release builds fall back to Android's public debug key with a warning, and
+// build-apks.ps1 refuses to hand such an APK over (phone installers like Infinix's reject it).
+//
+// Each app's android/app/build.gradle applies this file; the withReleaseSigning config plugin adds
+// that line, so it survives `expo prebuild`.
+def releaseStore = findProperty('ELAAG_RELEASE_STORE_FILE')
+if (releaseStore) {
+    def release = android.signingConfigs.maybeCreate('release')
+    release.storeFile = file(releaseStore)
+    release.storePassword = findProperty('ELAAG_RELEASE_STORE_PASSWORD')
+    release.keyAlias = findProperty('ELAAG_RELEASE_KEY_ALIAS')
+    release.keyPassword = findProperty('ELAAG_RELEASE_KEY_PASSWORD')
+    android.buildTypes.release.signingConfig = release
+} else {
+    logger.warn('E-Laag: no release key on this PC, so release builds are signed with the public debug key. Run make-release-key.ps1 once to set one up.')
+}

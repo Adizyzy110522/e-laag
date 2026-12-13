@@ -249,18 +249,68 @@ test("search at the top, then the banner, then the carousel, with even space bet
   expect(above).toBeGreaterThanOrEqual(32);
 });
 
-test("the badges follow what the owner saved in Dev: order, hidden towns and logos", async () => {
+test("the badges and Show Areas follow the towns the owner set in Dev: order, hidden towns, logos", async () => {
   const logo = "https://api.test/v1/photos/1700000000000-abcdefgh.png";
-  const badges = [
-    { areaId: "hilongos", shown: true, logo },
-    { areaId: "matalom", shown: false },
-    { areaId: "bato", shown: true },
+  const cover = "https://api.test/v1/photos/1700000000001-covercov.jpg";
+  const towns = [
+    { id: "bato", name: "Bato", shown: true, cover },
+    { id: "matalom", name: "Matalom", shown: false },
+    { id: "tabango", name: "Tabango", shown: true, logo },
+    { id: "hilongos", name: "Hilongos", shown: false },
   ];
-  await render(withPlaces(places, <Home />, [], badges));
+  const tabangoPlace = { ...places[0], id: "tabango-1", areaId: "tabango", name: "Tabango Cove" };
+  await render(withPlaces([...places, tabangoPlace], <Home />, [], towns));
   await settle();
-  const ids = screen.getAllByTestId(/^badge-(matalom|bato|hilongos)$/).map((n) => n.props.testID);
-  expect(ids).toEqual(["badge-hilongos", "badge-bato"]);
-  expect(JSON.stringify(screen.getByTestId("badge-logo-hilongos").props.source)).toContain(logo);
+  const ids = screen.getAllByTestId(/^badge-[a-z-]+$/).filter((n) => !n.props.testID.startsWith("badge-logo-")).map((n) => n.props.testID);
+  expect(ids).toEqual(["badge-bato", "badge-tabango"]);
+  expect(JSON.stringify(screen.getByTestId("badge-logo-tabango").props.source)).toContain(logo);
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle();
+  const cards = screen.getAllByTestId(/^area-[a-z-]+$/, { includeHiddenElements: true }).map((n) => n.props.testID);
+  expect(cards).toEqual(["area-bato", "area-tabango"]);
+});
+
+test("Show Areas fits any number of towns: every card fades all the way in, and the list scrolls above the handle", async () => {
+  const names = ["Matalom", "Bato", "Hilongos", "Tabango", "Villaba", "Palompon", "Merida"];
+  const towns = names.map((n) => ({ id: n.toLowerCase(), name: n, shown: true }));
+  await render(withPlaces(places, <Home />, [], towns));
+  await settle();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle();
+  for (const n of names) expect(styleOf(`area-${n.toLowerCase()}`).opacity).toBeCloseTo(1);
+  // The cards sit in a scrolling list that stops above the Show Areas handle.
+  expect(screen.getByTestId("areas-scroll", { includeHiddenElements: true })).toBeTruthy();
+  expect(styleOf("areas-panel").bottom).toBeGreaterThan(0);
+});
+
+test("Show Areas says so when every town is hidden, and no badges are drawn", async () => {
+  const towns = [
+    { id: "matalom", name: "Matalom", shown: false },
+    { id: "bato", name: "Bato", shown: false },
+    { id: "hilongos", name: "Hilongos", shown: false },
+  ];
+  await render(withPlaces(places, <Home />, [], towns));
+  await settle();
+  expect(screen.queryByTestId("badges")).toBeNull();
+  await act(async () => fireEvent.press(screen.getByLabelText("Show areas")));
+  await settle();
+  expect(screen.getByTestId("areas-empty")).toHaveTextContent("No towns yet.");
+});
+
+test("search finds a shown town, but not a hidden one", async () => {
+  const towns = [
+    { id: "matalom", name: "Matalom", shown: true },
+    { id: "tabango", name: "Tabango", shown: true },
+    { id: "bato", name: "Bato", shown: false },
+  ];
+  await render(withPlaces(places, <Home />, [], towns));
+  await settle();
+  await type("taba");
+  await settle();
+  expect(screen.getAllByTestId("search-row").map((r) => r.props.accessibilityLabel)).toContain("Tabango");
+  await type("bato");
+  await settle();
+  expect(screen.queryAllByTestId("search-row").map((r) => r.props.accessibilityLabel)).not.toContain("Bato");
 });
 
 test("everything lines up on one side margin", async () => {

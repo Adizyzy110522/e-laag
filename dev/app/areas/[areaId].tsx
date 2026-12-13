@@ -2,12 +2,13 @@ import { useCallback, useState } from "react";
 import { Alert, ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AREAS, type Place } from "../../../shared/places";
+import type { Place } from "../../../shared/places";
 import { ApiError } from "../../src/api";
 import { PlaceRow } from "../../src/components/PlaceRow";
 import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { Button, ErrorText } from "../../src/components/ui";
 import { useSession } from "../../src/session";
+import { useTowns } from "../../src/useTowns";
 import { spacing, type, useTheme } from "../../src/theme";
 
 // One town's places: tap a place to edit it, or the bin to delete it (after a confirm).
@@ -16,7 +17,8 @@ export default function AreaPlaces() {
   const insets = useSafeAreaInsets();
   const { api, signOut } = useSession();
   const { areaId } = useLocalSearchParams<{ areaId: string }>();
-  const area = AREAS.find((a) => a.id === areaId);
+  const { towns } = useTowns();
+  const area = towns.find((x) => x.id === areaId);
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 

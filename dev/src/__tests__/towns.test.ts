@@ -15,11 +15,18 @@ describe("town under the pin", () => {
     expect(townAt(124.5, 10.3, towns)).toBeNull();
   });
 
-  it("maps a town to one of E-Laag's areas, or null", () => {
-    expect(areaForTown("Bato")).toBe("bato");
-    expect(areaForTown("hilongos")).toBe("hilongos");
-    expect(areaForTown("Abuyog")).toBeNull();
-    expect(areaForTown(null)).toBeNull();
+  it("maps a town to one of E-Laag's towns, hidden ones included, or null", () => {
+    const listed = [
+      { id: "bato", name: "Bato", shown: true },
+      { id: "hilongos", name: "Hilongos", shown: true },
+      { id: "tabango", name: "Tabango", shown: false },
+    ];
+    expect(areaForTown("Bato", listed)).toBe("bato");
+    expect(areaForTown("hilongos", listed)).toBe("hilongos");
+    expect(areaForTown("Tabango", listed)).toBe("tabango");
+    expect(areaForTown("Tabango", listed.slice(0, 2))).toBeNull();
+    expect(areaForTown("Abuyog", listed)).toBeNull();
+    expect(areaForTown(null, listed)).toBeNull();
   });
 });
 

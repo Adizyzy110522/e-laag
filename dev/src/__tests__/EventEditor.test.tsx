@@ -62,6 +62,16 @@ describe("Event editor", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it("offers every listed town, marking hidden ones", async () => {
+    fakeApi.listTowns.mockResolvedValue({
+      version: 1,
+      towns: [{ id: "bato", name: "Bato", shown: true }, { id: "tabango", name: "Tabango", shown: false }],
+    });
+    await open("new");
+    expect(await screen.findByTestId("area-tabango")).toHaveTextContent("Tabango (hidden)");
+    expect(screen.queryByTestId("area-matalom")).toBeNull();
+  });
+
   it("a new event with a title, town and dates is created", async () => {
     await open("new");
     await type("field-title", "  Night Run  ");

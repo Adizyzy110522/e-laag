@@ -1,6 +1,5 @@
 // Events (fiestas, bazaars, night markets): what one looks like and the rules every app and the
 // backend agree on, just like shared/places.ts does for places.
-import { AREAS } from "./places";
 
 export const EVENT_TITLE_MAX = 80;
 export const EVENT_DETAILS_MAX = 2000;
@@ -74,7 +73,8 @@ export function eventDays(start: string, end: string): string[] {
 
 // Checks anything that claims to be an event and hands back a tidy copy: text trimmed, missing
 // lists turned into []. Errors are keyed by field path ("activities.2.time") for the editor.
-export function validateEvent(input: unknown): EventCheck {
+// `townIds`: the towns the event may be in, as for validatePlace. Without it, any town id passes.
+export function validateEvent(input: unknown, townIds?: readonly string[]): EventCheck {
   if (!isObj(input)) return { ok: false, errors: { event: "Expected an event object." } };
   const errors: Record<string, string> = {};
 
@@ -103,7 +103,7 @@ export function validateEvent(input: unknown): EventCheck {
 
   const areaId = input.areaId;
   if (areaId === undefined || areaId === null || areaId === "") errors.areaId = "Town is required.";
-  else if (!AREAS.some((a) => a.id === areaId)) errors.areaId = "Unknown town.";
+  else if (typeof areaId !== "string" || (townIds && !townIds.includes(areaId))) errors.areaId = "Unknown town.";
 
   const start = input.start;
   const end = input.end;

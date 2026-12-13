@@ -2,19 +2,18 @@ import { useCallback, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AREAS } from "../../../shared/places";
 import type { Event } from "../../../shared/events";
 import { ApiError } from "../../src/api";
 import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { Button, ErrorText } from "../../src/components/ui";
 import { groupEvents, rangeText, todayISO } from "../../src/eventDates";
 import { useSession } from "../../src/session";
+import { useTowns } from "../../src/useTowns";
 import { spacing, type, useTheme } from "../../src/theme";
 
-const townName = (areaId: string) => AREAS.find((a) => a.id === areaId)?.name ?? "Unknown town";
 
 // One event in the list: tap it to edit.
-function EventRow({ event }: { event: Event }) {
+function EventRow({ event, townName }: { event: Event; townName: string }) {
   const t = useTheme();
   return (
     <Pressable
@@ -30,7 +29,7 @@ function EventRow({ event }: { event: Event }) {
     >
       <Text style={[type.sectionTitle, { color: t.text, fontSize: 17 }]}>{event.title}</Text>
       <Text style={[type.bodySmall, { color: t.textSecondary }]} numberOfLines={1}>
-        {townName(event.areaId)} · {rangeText(event.start, event.end)}
+        {townName} · {rangeText(event.start, event.end)}
       </Text>
     </Pressable>
   );
@@ -41,6 +40,7 @@ export default function EventsList() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { api, signOut } = useSession();
+  const { nameOf } = useTowns();
   const [events, setEvents] = useState<Event[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,7 +92,7 @@ export default function EventsList() {
                     {label}
                   </Text>
                   {groups[key].map((e) => (
-                    <EventRow key={e.id} event={e} />
+                    <EventRow key={e.id} event={e} townName={nameOf(e.areaId)} />
                   ))}
                 </View>
               ),

@@ -176,28 +176,38 @@ describe("createApi", () => {
     expect((calls[0].init.headers as Record<string, string>)["Content-Type"]).toBe("image/png");
   });
 
-  it("listBadges reads the badges for anyone", async () => {
-    const reply = { version: 7, badges: [{ areaId: "bato", shown: true }] };
+  it("listTowns reads the towns for anyone", async () => {
+    const reply = { version: 7, towns: [{ id: "bato", name: "Bato", shown: true }] };
     const { fn, calls } = fakeFetch(200, reply);
-    await expect(api(fn, null).listBadges()).resolves.toEqual(reply);
-    expect(calls[0].url).toBe(`${BASE}/v1/badges`);
+    await expect(api(fn, null).listTowns()).resolves.toEqual(reply);
+    expect(calls[0].url).toBe(`${BASE}/v1/towns`);
   });
 
-  it("saveBadges sends the whole list, signed in", async () => {
-    const badges = [{ areaId: "bato", shown: false, logo: "https://api.test/v1/photos/1-abcdefgh.png" }];
-    const { fn, calls } = fakeFetch(200, { version: 8, badges });
-    await expect(api(fn).saveBadges(badges)).resolves.toEqual({ version: 8, badges });
-    expect(calls[0].url).toBe(`${BASE}/v1/badges`);
+  it("saveTowns sends the whole list, signed in", async () => {
+    const towns = [{ id: "bato", name: "Bato", shown: false, logo: "https://api.test/v1/photos/1-abcdefgh.png", cover: "https://api.test/v1/photos/2-abcdefgh.jpg" }];
+    const { fn, calls } = fakeFetch(200, { version: 8, towns });
+    await expect(api(fn).saveTowns(towns)).resolves.toEqual({ version: 8, towns });
+    expect(calls[0].url).toBe(`${BASE}/v1/towns`);
     expect(calls[0].init.method).toBe("PUT");
     expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer tkn");
-    expect(JSON.parse(calls[0].init.body as string)).toEqual({ badges });
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ towns });
   });
 
-  it("saveBadges refuses a logo still on the phone, without calling the backend", async () => {
-    const { fn, calls } = fakeFetch(200, {});
-    const err = await failure(api(fn).saveBadges([{ areaId: "bato", shown: true, logo: "file:///photos/l.png" }]));
+  it("saveTowns refuses a logo or cover still on the phone, without calling the backend", async () => {
+    for (const photo of [{ logo: "file:///photos/l.png" }, { cover: "file:///photos/c.jpg" }]) {
+      const { fn, calls } = fakeFetch(200, {});
+      const err = await failure(api(fn).saveTowns([{ id: "bato", name: "Bato", shown: true, ...photo }]));
+      expect(err.kind).toBe("invalid");
+      expect(err.fieldErrors).toEqual({ towns: "A photo hasn't uploaded yet. Please try saving again." });
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("saveTowns shows the backend's reason when a town can't be removed", async () => {
+    const towns = { towns: "Bato still has places or events. Hide it instead, or move them first." };
+    const err = await failure(api(fakeFetch(409, { error: "in_use", errors: towns }).fn).saveTowns([]));
     expect(err.kind).toBe("invalid");
-    expect(calls).toHaveLength(0);
+    expect(err.fieldErrors).toEqual(towns);
   });
 
   it("photo uploads get a minute before giving up, not the usual 15 seconds", async () => {

@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Place } from "./mock";
 import type { Event } from "../../../shared/events";
-import type { Badge } from "../../../shared/badges";
+import type { Town } from "../../../shared/towns";
+import { shownAreas, visibleItems } from "./towns";
+import type { Area } from "./mock";
 import bundled from "./bundled-places.json";
 import bundledEvents from "./bundled-events.json";
-import bundledBadges from "./bundled-badges.json";
-import { cleanBadges, cleanEventList, cleanPlaceList, fetchContent, fetchVersion, type Content } from "../services/places";
+import bundledTowns from "./bundled-towns.json";
+import { cleanEventList, cleanPlaceList, cleanTowns, fetchContent, fetchVersion, type Content } from "../services/places";
 
 // Where the phone keeps its last good copy of the places and events.
 const KEY = "elaag-content";
@@ -22,10 +24,14 @@ export type PlaceFetchers = {
 };
 
 type PlacesValue = {
+  /** The places in shown towns: what lists, search and the carousel show. */
   places: Place[];
+  /** The events in shown towns. */
   events: Event[];
-  /** The town badges the owner set in Dev; empty until any are saved. */
-  badges: Badge[];
+  /** Every town the owner set in Dev, hidden ones included, in order. */
+  towns: Town[];
+  /** The shown towns, in order, ready for Home's badges and Show Areas. */
+  areas: Area[];
   getPlace(id?: string): Place | undefined;
   getEvent(id?: string): Event | undefined;
   version: number;
@@ -39,24 +45,24 @@ type PlacesValue = {
 };
 
 // Tidies anything that claims to be saved or downloaded content; null when it isn't.
-// Badges are optional: a copy saved before badges existed just has none.
+// A copy saved before towns existed has none (maybe badges); cleanTowns fills them in.
 function cleanContent(v: unknown): Content | null {
   const list = cleanPlaceList(v);
-  const events = cleanEventList((v as { events?: unknown } | null)?.events);
-  const badges = cleanBadges((v as { badges?: unknown } | null)?.badges);
-  return list && events ? { version: list.version, places: list.places, events, badges } : null;
+  const extra = (v ?? {}) as { events?: unknown; towns?: unknown; badges?: unknown };
+  const events = cleanEventList(extra.events);
+  return list && events ? { version: list.version, places: list.places, events, towns: cleanTowns(extra.towns, extra.badges) } : null;
 }
 
-// The places, events and badges that ship inside the app, so the very first launch works with
+// The places, events and towns that ship inside the app, so the very first launch works with
 // no signal. They get the same tidy-up as anything from the network. If the files weren't
 // saved from the same version, the snapshot counts as version 0 so the first check online
 // downloads everything fresh.
 const snapshot: Content = (() => {
   const list = cleanPlaceList(bundled) ?? { version: 0, places: [] };
   const events = cleanEventList(bundledEvents.events) ?? [];
-  const badges = cleanBadges(bundledBadges.badges);
-  const agree = bundledEvents.version === list.version && bundledBadges.version === list.version;
-  return { version: agree ? list.version : 0, places: list.places, events, badges };
+  const towns = cleanTowns((bundledTowns as { towns?: unknown }).towns, (bundledTowns as { badges?: unknown }).badges);
+  const agree = bundledEvents.version === list.version && bundledTowns.version === list.version;
+  return { version: agree ? list.version : 0, places: list.places, events, towns };
 })();
 
 const findIn =
@@ -66,10 +72,13 @@ const findIn =
 
 type Actions = Pick<PlacesValue, "checkVersion" | "applyUpdate">;
 
+// Lists show only what's in shown towns; getPlace and getEvent still find anything, so a page
+// opened directly (say, from a link) still works.
 const valueOf = (c: Content, actions: Actions): PlacesValue => ({
-  places: c.places,
-  events: c.events,
-  badges: c.badges,
+  places: visibleItems(c.places, c.towns),
+  events: visibleItems(c.events, c.towns),
+  towns: c.towns,
+  areas: shownAreas(c.towns, c.places),
   getPlace: findIn(c.places),
   getEvent: findIn(c.events),
   version: c.version,
@@ -122,12 +131,12 @@ function startingContent(store: PlaceStore): Content {
   if (saved && saved.version >= snapshot.version) return saved;
   if (!saved) {
     const legacy = cleanPlaceList(read(store, LEGACY_KEY));
-    if (legacy && legacy.version >= snapshot.version) return { version: 0, places: legacy.places, events: snapshot.events, badges: snapshot.badges };
+    if (legacy && legacy.version >= snapshot.version) return { version: 0, places: legacy.places, events: snapshot.events, towns: snapshot.towns };
   }
   return snapshot;
 }
 
-// Holds the places, events and badges. It never goes to the network by itself: the Updates
+// Holds the places, events and towns. It never goes to the network by itself: the Updates
 // layer decides when to check and when downloading is allowed (see updates.tsx).
 export function PlacesProvider({
   children,

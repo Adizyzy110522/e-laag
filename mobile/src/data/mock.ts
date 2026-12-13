@@ -3,7 +3,7 @@ import { dateKey } from "./events";
 import type { Event } from "../../../shared/events";
 
 // `logo` is the town's municipal logo, shown as its badge on Home. Optional: until a town has
-// one (Dev's Badges will set them), its badge shows a placeholder.
+// one (set in Dev's Municipalities), its badge shows a placeholder.
 export type Area = { id: string; name: string; image: string; logo?: string };
 
 export type PlaceType =
@@ -37,7 +37,8 @@ export type Place = {
 const img = (seed: string, w = 900, h = 700) =>
   `https://picsum.photos/seed/${seed}/${w}/${h}`;
 
-export const areas: Area[] = ["Matalom", "Bato", "Hilongos"].map((n) => ({
+// Sample towns behind the sample places below. The real town list comes from Dev (see towns.ts).
+const areas: Area[] = ["Matalom", "Bato", "Hilongos"].map((n) => ({
   id: n.toLowerCase(),
   name: n,
   image: img(n, 900, 500),

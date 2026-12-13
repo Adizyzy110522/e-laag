@@ -50,7 +50,7 @@ function Card({ testID, icon, title, note, onPress, badge }: { testID: string; i
   );
 }
 
-// Home: Municipalities, Add Place, Inquiries, Events and Badges, then every place with the ones changed most
+// Home: Municipalities (towns, logos and covers), Add Place, Inquiries and Events, then every place with the ones changed most
 // recently on top. Reloads whenever it comes back into view, so edits show straight away.
 export default function Home() {
   const t = useTheme();
@@ -107,7 +107,7 @@ export default function Home() {
       <Text style={[type.pageTitle, { color: t.text, marginTop: spacing.sm, marginBottom: spacing.lg }]}>Home</Text>
 
       <View style={{ gap: spacing.md, marginBottom: spacing.xl }}>
-        <Card testID="card-areas" icon="map-marker-multiple-outline" title="Municipalities" note="Places by town" onPress={() => router.push("/areas")} />
+        <Card testID="card-areas" icon="map-marker-multiple-outline" title="Municipalities" note="Towns, logos and covers" onPress={() => router.push("/areas")} />
         <Card testID="card-add" icon="plus-circle-outline" title="Add Place" note="Put a new place on E-Laag" onPress={() => router.push("/place/new")} />
         <Card
           testID="card-inquiries"
@@ -118,7 +118,6 @@ export default function Home() {
           badge={openInquiries}
         />
         <Card testID="card-events" icon="calendar-star" title="Events" note="Fiestas, bazaars and more" onPress={() => router.push("/events")} />
-        <Card testID="card-badges" icon="shield-star-outline" title="Badges" note="Town logos on E-Laag's Home" onPress={() => router.push("/badges")} />
       </View>
 
       <Text style={[type.label, { color: t.textSecondary, marginBottom: spacing.sm }]}>Recently changed</Text>

@@ -45,6 +45,20 @@ function Send-Announcement([string]$words, [bool]$ok) {
   } catch { }
 }
 
+# Who signed an APK: the certificate's name and its SHA-256 fingerprint, read with apksigner from
+# the newest Android build-tools. $null when apksigner can't verify it.
+function Get-ApkSigner([string]$apk) {
+  $tools = Get-ChildItem "C:\Android\Sdk\build-tools" -Directory |
+    Sort-Object { [version]($_.Name -replace '[^\d.].*$', '') } | Select-Object -Last 1
+  $apksigner = Join-Path $tools.FullName "apksigner.bat"
+  # Through cmd, so apksigner's Java warnings on stderr can't stop this script.
+  $lines = cmd /c "`"$apksigner`" verify --print-certs `"$apk`" 2>nul"
+  if ($LASTEXITCODE -ne 0) { return $null }
+  $name = ($lines | Select-String "certificate DN: (.*)$" | Select-Object -First 1).Matches.Groups[1].Value
+  $sha = ($lines | Select-String "certificate SHA-256 digest: (.*)$" | Select-Object -First 1).Matches.Groups[1].Value
+  return @{ Name = $name; Sha256 = $sha }
+}
+
 $total = $apps.Count
 $started = Get-Date
 $step = 0
@@ -81,6 +95,19 @@ foreach ($app in $apps) {
   }
 
   $out = Join-Path $android "app\build\outputs\apk\release\app-release.apk"
+
+  # Phone installers (Infinix's, for one) reject apps signed with Android's public debug key, so an
+  # APK signed with it is never handed over. make-release-key.ps1 sets up the real key, once.
+  $signer = Get-ApkSigner $out
+  if (-not $signer -or $signer.Name -like "*CN=Android Debug*") {
+    $host.UI.RawUI.WindowTitle = "APK build FAILED - $($app.Name)"
+    Write-Banner "$($app.Name) is signed with the public debug key, not the E-Laag release key. Run make-release-key.ps1 once, then build again." "Red"
+    Send-Announcement "The $($app.Name) build isn't signed with the release key." $false
+    exit 1
+  }
+  Write-Host "  Signed with: $($signer.Name)" -ForegroundColor Green
+  Write-Host "  Key SHA-256: $($signer.Sha256)" -ForegroundColor Green
+
   $dest = Join-Path $desktop $app.Apk
   Copy-Item $out $dest -Force
   $mb = [math]::Round((Get-Item $dest).Length / 1MB)

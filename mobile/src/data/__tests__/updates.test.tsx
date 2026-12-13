@@ -1,3 +1,4 @@
+import { ORIGINAL_TOWNS } from "../../../../shared/towns";
 import { act, render } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import { PlacesProvider, type PlaceFetchers, type PlaceStore } from "../places";
@@ -36,7 +37,7 @@ function backend(version: number, places: Place[] = [place("a", ["p1", "p2"])]) 
       fetchContent: async () => {
         b.contentCalls++;
         if (b.down) throw new Error("offline");
-        return { version: b.version, places: b.places, events: [], badges: [] };
+        return { version: b.version, places: b.places, events: [], towns: ORIGINAL_TOWNS };
       },
     },
   };

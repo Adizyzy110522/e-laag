@@ -9,7 +9,10 @@
     "android": {
       "package": "com.cazmire.elaag.dev",
       "versionCode": 1,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -32,7 +35,8 @@
         }
       ],
       "expo-asset",
-      "@maplibre/maplibre-react-native"
+      "@maplibre/maplibre-react-native",
+      "./plugins/withReleaseSigning"
     ]
   }
 }
