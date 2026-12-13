@@ -1,7 +1,14 @@
 # E-Laag
 
-A free, offline-first tour guide app for places in Leyte (Matalom, Bato, Hilongos), by Cazmire Creates.
-Built with Expo SDK 58 (React Native 0.88, expo-router, TypeScript). The app lives in [`mobile/`](mobile/).
+A free, offline-first tour guide app for places in Leyte, by Cazmire Creates. Built with Expo SDK 58
+(React Native 0.88, expo-router, TypeScript) and a Cloudflare Worker backend.
+
+- [`mobile/`](mobile/): E-Laag, the app people use.
+- [`dev/`](dev/): E-laag: Dev, the owner's app for towns, places, events and photos.
+- [`backend/`](backend/): the API both apps talk to (Cloudflare Workers, D1, R2).
+- [`shared/`](shared/): code the apps and the backend share.
+
+The setup steps below are written for `mobile/`; `dev/` is set up the same way.
 
 ## Set up on a new Windows laptop
 
@@ -121,4 +128,7 @@ script refuses to hand over a debug-signed APK.
 - `mobile/src/`: components, map engine (offline tiles, routing, GPS), theme, sample data.
 - `mobile/assets/map/`: the bundled offline map of Region 8 (tiles, roads, towns, glyphs).
 - `mobile/docs/superpowers/`: design specs and implementation plans, one per feature.
+- `dev/app/`: Dev's screens: Home, Municipalities, a town's places, the place and event editors.
+- `backend/src/` and `backend/migrations/`: the API and its D1 database tables.
+- `shared/`: places, events and towns (with their checks), the theme, and the release signing.
 - `CLAUDE.md`: project context and conventions, for working with Claude Code.
