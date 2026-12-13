@@ -6,6 +6,7 @@ import { fonts, motion, palette, radius, type, useTheme } from "../../theme/bran
 import { cardLabel, cardWhen } from "../../data/events";
 import type { Event } from "../../../../shared/events";
 import { KEN_BURNS, KenBurns } from "../KenBurns";
+import { EventDots } from "./EventDots";
 
 /** Tunables for the Home events card (tune on the device). */
 export const EVENTS = {
@@ -127,6 +128,8 @@ export function EventsCard({
   const drag = useRef(new Animated.Value(0)).current; // how far the slides are dragged up or down
   const [dragging, setDragging] = useState(false);
   const [swipes, setSwipes] = useState(0); // counts finished swipes, so the slideshow waits again
+  // How the last change of event happened, so the dots know whether they followed a finger
+  const [via, setVia] = useState<"auto" | "swipe">("auto");
   // if the list got shorter, start again from the first event
   const i = index < events.length ? index : 0;
   const count = events.length;
@@ -155,6 +158,7 @@ export function EventsCard({
           landing.current = null;
           if (t !== 0) turnDone(list[at]); // the event swiped away has had its turn
           setIndex((at + t + n) % n);
+          setVia("swipe");
           setDragging(false); // the slide moves back to the middle once it shows the new event (below)
           setSwipes((k) => k + 1);
         },
@@ -215,6 +219,7 @@ export function EventsCard({
       const n = (i + 1) % count;
       slideUp.setValue(0);
       setComing(n);
+      setVia("auto");
       fade = Animated.timing(slideUp, { toValue: 1, duration: EVENTS.slideMs, easing: motion.ease, useNativeDriver: true });
       fade.start(({ finished }) => {
         if (!finished) return;
@@ -339,13 +344,8 @@ export function EventsCard({
             </Animated.View>
           ))}
         </Animated.View>
-        {count > 1 && (
-          <View style={s.dots}>
-            {events.map((x, k) => (
-              <View key={x.id} testID="events-dot" style={[s.dot, { opacity: k === (coming ?? i) ? 1 : 0.4 }]} />
-            ))}
-          </View>
-        )}
+        {/* Where we are in the list: dots down the right edge, springing along as events change */}
+        <EventDots count={count} active={coming ?? i} via={via} drag={drag} height={height} />
       </Pressable>
     </Animated.View>
   );
@@ -362,6 +362,4 @@ const s = StyleSheet.create({
   text: { position: "absolute", left: 16, right: 56, bottom: 16, gap: 4 },
   light: { color: palette.parchment },
   title: { fontFamily: fonts.bold, fontSize: 20, letterSpacing: -0.4 },
-  dots: { position: "absolute", right: 16, bottom: 20, flexDirection: "row", gap: 6 },
-  dot: { width: 6, height: 6, borderRadius: radius.dot, backgroundColor: palette.parchment },
 });

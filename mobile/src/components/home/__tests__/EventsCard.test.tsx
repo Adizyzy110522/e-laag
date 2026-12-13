@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { PanResponder, type PanResponderGestureState } from "react-native";
+import { PanResponder, StyleSheet, type PanResponderGestureState } from "react-native";
 import { Image } from "expo-image";
-import { useFakeTiming } from "../../../../test/fakeTiming";
+import { useFakeTiming, useJsSpring } from "../../../../test/fakeTiming";
 import { EVENTS, EventsCard, bannerPhoto, swipeTarget } from "../EventsCard";
 import { KEN_BURNS } from "../../KenBurns";
 import type { Event } from "../../../../../shared/events";
@@ -26,6 +26,7 @@ let prefetch: jest.SpyInstance;
 beforeEach(() => {
   jest.useFakeTimers();
   useFakeTiming();
+  useJsSpring(); // the dots spring; keep them on the JS side so the drag value stays readable
   prefetch = jest.spyOn(Image, "prefetch").mockResolvedValue(true);
 });
 afterEach(() => {
@@ -69,6 +70,16 @@ test("one event: no dots and no change over time", async () => {
   await advance(20000);
   expect(label()).toMatch(/^A,/);
   expect(screen.queryAllByTestId("events-dot")).toHaveLength(0);
+});
+
+test("the dots stand in a column down the right edge, the current one solid in the middle", async () => {
+  await render(ui(three));
+  const ys = screen.getAllByTestId("events-dot").map((d) => {
+    const st = StyleSheet.flatten(d.props.style) as { transform: { translateY?: number }[]; opacity: number };
+    return { y: st.transform[0].translateY!, o: st.opacity };
+  });
+  expect(ys.map((d) => d.y)).toEqual([-14, 0, 14]);
+  expect(ys[1].o).toBe(1);
 });
 
 test("advances and wraps", async () => {

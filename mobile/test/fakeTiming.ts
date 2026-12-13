@@ -37,3 +37,13 @@ export function fakeTiming(
 
 /** Use `fakeTiming` for every `Animated.timing` in the current test. */
 export const useFakeTiming = () => jest.spyOn(Animated, "timing").mockImplementation(fakeTiming);
+
+/**
+ * Native-driver springs don't move JS values in Jest (and they pull every value they're wired to
+ * into the native graph, where `setValue` no longer reaches the props). This runs each spring on
+ * the JS side instead, so with fake timers it steps frame by frame, overshoot and all.
+ */
+export function useJsSpring() {
+  const real = Animated.spring;
+  return jest.spyOn(Animated, "spring").mockImplementation((v, cfg) => real(v, { ...cfg, useNativeDriver: false }));
+}
