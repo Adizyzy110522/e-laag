@@ -4,6 +4,7 @@ import { File } from "expo-file-system";
 import type { Place, PlaceInput } from "../../shared/places";
 import type { Event, EventInput } from "../../shared/events";
 import type { Town } from "../../shared/towns";
+import type { Stats } from "../../shared/stats";
 
 export type ApiErrorKind =
   | "offline" // no connection, or no answer in time
@@ -177,6 +178,14 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
     setInquiryDone: async (id: string, done: boolean) => {
       await call("PUT", `/v1/inquiries/${encodeURIComponent(id)}`, { done }, true);
     },
+    // Deletes one inquiry for good. One that's already gone counts as deleted.
+    deleteInquiry: async (id: string) => {
+      try {
+        await call("DELETE", `/v1/inquiries/${encodeURIComponent(id)}`, undefined, true);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.kind === "not_found")) throw e;
+      }
+    },
     listTowns: () => call<TownList>("GET", "/v1/towns"),
     saveTowns: async (towns: Town[]) => {
       // Like place photos: a logo or cover still on this phone would be a broken picture for everyone.
@@ -186,6 +195,8 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
       }
       return call<TownList>("PUT", "/v1/towns", { towns }, true);
     },
+    // Live users, installs, downloads and how full storage and the database are. Owner only.
+    getStats: () => call<Stats>("GET", "/v1/stats", undefined, true),
     // Uploads one photo file (already shrunk) and returns the address everyone can load it from.
     // Photos are JPEG; logos are PNG.
     uploadPhoto: async (uri: string) => {

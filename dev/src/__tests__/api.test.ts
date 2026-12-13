@@ -152,6 +152,22 @@ describe("createApi", () => {
     expect(JSON.parse(calls[0].init.body as string)).toEqual({ done: true });
   });
 
+  it("deleteInquiry deletes that inquiry with the sign-in", async () => {
+    const { fn, calls } = fakeFetch(200, { ok: true });
+    await api(fn).deleteInquiry("inq-1");
+    expect(calls[0].url).toBe(`${BASE}/v1/inquiries/inq-1`);
+    expect(calls[0].init.method).toBe("DELETE");
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer tkn");
+  });
+
+  it("deleteInquiry treats an already-deleted inquiry as done", async () => {
+    await expect(api(fakeFetch(404, { error: "not_found" }).fn).deleteInquiry("inq-1")).resolves.toBeUndefined();
+  });
+
+  it("deleteInquiry still fails on a server error", async () => {
+    await expect(api(fakeFetch(500, { error: "server" }).fn).deleteInquiry("inq-1")).rejects.toBeTruthy();
+  });
+
   it("uploadPhoto sends the photo's bytes as a JPEG and returns its address", async () => {
     const { fn, calls } = fakeFetch(201, { url: "https://api.test/v1/photos/1-abcdefgh.jpg" });
     await expect(api(fn).uploadPhoto("file:///cache/p.jpg")).resolves.toBe("https://api.test/v1/photos/1-abcdefgh.jpg");
@@ -295,5 +311,16 @@ describe("event calls", () => {
       expect(err.fieldErrors.images).toBe("Some photos haven't uploaded yet. Please try saving again.");
     }
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("stats", () => {
+  it("getStats reads /v1/stats, signed in", async () => {
+    const reply = { live: 3, installs: 128, downloads: 0, storage: null, database: { bytes: 110592, limitBytes: 500_000_000 } };
+    const { fn, calls } = fakeFetch(200, reply);
+    await expect(api(fn).getStats()).resolves.toEqual(reply);
+    expect(calls[0].url).toBe(`${BASE}/v1/stats`);
+    expect(calls[0].init.method).toBe("GET");
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer tkn");
   });
 });

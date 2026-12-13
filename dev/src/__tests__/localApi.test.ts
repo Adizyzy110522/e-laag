@@ -102,6 +102,16 @@ describe("local data store", () => {
     const again = await createLocalApi(kv).listInquiries();
     expect(again.find((i) => i.id === list[0].id)?.done).toBe(true);
   });
+
+  it("deletes an inquiry and remembers it", async () => {
+    const kv = memoryKV();
+    const api = createLocalApi(kv);
+    const list = await api.listInquiries();
+    await api.deleteInquiry(list[0].id);
+    const again = await createLocalApi(kv).listInquiries();
+    expect(again.find((i) => i.id === list[0].id)).toBeUndefined();
+    expect(again).toHaveLength(list.length - 1);
+  });
 });
 
 describe("local events", () => {
@@ -218,5 +228,17 @@ describe("local towns", () => {
     await expect(api.createPlace(place as never)).rejects.toMatchObject({ kind: "invalid", fieldErrors: { areaId: "Unknown town." } });
     await api.saveTowns([...ORIGINAL, tabango]);
     await expect(api.createPlace(place as never)).resolves.toMatchObject({ areaId: "tabango" });
+  });
+});
+
+describe("local stats", () => {
+  it("has nothing to count on the phone, so everything is zero and storage is unknown", async () => {
+    await expect(createLocalApi(memoryKV()).getStats()).resolves.toEqual({
+      live: 0,
+      installs: 0,
+      downloads: 0,
+      storage: null,
+      database: { bytes: 0, limitBytes: 500_000_000 },
+    });
   });
 });

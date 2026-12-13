@@ -12,7 +12,15 @@ jest.mock("expo-secure-store", () => {
 jest.mock("./src/config", () => ({ ...jest.requireActual("./src/config"), DATA_MODE: "live" }));
 jest.mock("expo-sqlite/kv-store", () => {
   const data = new Map();
-  return { __esModule: true, default: { getItem: async (k) => data.get(k) ?? null, setItem: async (k, v) => void data.set(k, v) } };
+  return {
+    __esModule: true,
+    default: {
+      getItem: async (k) => data.get(k) ?? null,
+      setItem: async (k, v) => void data.set(k, v),
+      getItemSync: (k) => data.get(k) ?? null,
+      setItemSync: (k, v) => void data.set(k, v),
+    },
+  };
 });
 jest.mock("./src/api", () => {
   const actual = jest.requireActual("./src/api");
@@ -26,12 +34,21 @@ jest.mock("expo-router", () => {
     useRouter: () => router,
     useLocalSearchParams: jest.fn(() => ({})),
     useSegments: jest.fn(() => []),
-    useFocusEffect: (cb) => require("react").useEffect(cb, []),
+    useFocusEffect: jest.fn((cb) => require("react").useEffect(cb, [])),
     useNavigation: jest.fn(() => ({ addListener: jest.fn(() => jest.fn()), dispatch: jest.fn() })),
     usePreventRemove: jest.fn(() => jest.fn()),
     Stack: { Screen: () => null },
+    // React Navigation's theming, as expo-router re-exports it: a pass-through provider and
+    // stand-in themes with the fields Dev overrides.
+    ThemeProvider: ({ children }) => children,
+    DefaultTheme: { dark: false, colors: { primary: "", background: "", card: "", text: "", border: "", notification: "" }, fonts: {} },
+    DarkTheme: { dark: true, colors: { primary: "", background: "", card: "", text: "", border: "", notification: "" }, fonts: {} },
   };
 });
+// Pictures of the screen for the day/night reveal: every capture "works" unless a test says otherwise.
+jest.mock("react-native-view-shot", () => ({ captureRef: jest.fn(async () => "file:///shot.png") }));
+// The phone's window colour behind the app.
+jest.mock("expo-system-ui", () => ({ setBackgroundColorAsync: jest.fn(async () => {}) }));
 // Screens read the phone's safe areas (notch, home bar); the library ships a test stand-in.
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 // The phone's clock picker: a stand-in that shows up as "time-picker", so a test can call its

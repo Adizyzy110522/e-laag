@@ -6,6 +6,7 @@ import { validatePlace, type Place, type PlaceInput } from "../../shared/places"
 import { validateEvent, type Event, type EventInput } from "../../shared/events";
 import { ORIGINAL_TOWNS, validateTowns, type LegacyBadge, type Town } from "../../shared/towns";
 import { newEventId, newPlaceId } from "../../shared/ids";
+import { DATABASE_LIMIT_BYTES, type Stats } from "../../shared/stats";
 import { ApiError, type Api, type TownList, type EventList, type Inquiry, type PlaceList } from "./api";
 import seedPlaces from "./seed/places.json";
 import seedEvents from "./seed/events.json";
@@ -162,6 +163,14 @@ export function createLocalApi(store: KV = phoneKV()): Api {
       if (!d.events.some((e) => e.id === id)) throw new ApiError("not_found");
       await change((x) => ({ ...x, version: x.version + 1, events: x.events.filter((e) => e.id !== id) }));
     },
+    // Nothing reaches a phone-only copy, so there's nothing to count and no storage to read.
+    getStats: async (): Promise<Stats> => ({
+      live: 0,
+      installs: 0,
+      downloads: 0,
+      storage: null,
+      database: { bytes: 0, limitBytes: DATABASE_LIMIT_BYTES },
+    }),
     listTowns: async (): Promise<TownList> => {
       const d = await load();
       return { version: d.version, towns: townsOf(d) };
@@ -197,6 +206,9 @@ export function createLocalApi(store: KV = phoneKV()): Api {
     },
     setInquiryDone: async (id: string, done: boolean) => {
       await change((d) => ({ ...d, inquiries: d.inquiries.map((i) => (i.id === id ? { ...i, done } : i)) }));
+    },
+    deleteInquiry: async (id: string) => {
+      await change((d) => ({ ...d, inquiries: d.inquiries.filter((i) => i.id !== id) }));
     },
   };
 }
