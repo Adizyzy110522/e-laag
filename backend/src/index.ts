@@ -1,10 +1,10 @@
 // E-Laag's API. Anyone can read places; only the signed-in owner can change them.
 // Routing is a plain table of "METHOD path" → handler, to keep the Worker tiny.
-import { resolveBadges, validateBadges, type Badge } from "../../shared/badges";
 import { validateEvent, type EventInput } from "../../shared/events";
 import { newEventId } from "../../shared/ids";
 import { validateInquiry } from "../../shared/inquiries";
 import { validatePlace, type PlaceInput } from "../../shared/places";
+import { legacyBadges, validateTowns, type Town } from "../../shared/towns";
 import { checkToken, makeToken, verifyPassword } from "./auth";
 import { newPlaceId } from "./ids";
 
@@ -80,23 +80,31 @@ route("GET", "/v1/events", async (_req, env) => {
   return json({ version, events: toEvents(rows.results) });
 });
 
-// Saved badges in their order; resolveBadges fills in any town that was never saved.
-const selectBadges = (db: D1Database) => db.prepare("SELECT area_id, logo, shown FROM badges ORDER BY sort");
-const toBadges = (rows: unknown[]): Badge[] =>
-  resolveBadges(
-    (rows as { area_id: string; logo: string | null; shown: number }[]).map((r) =>
-      r.logo ? { areaId: r.area_id, shown: r.shown === 1, logo: r.logo } : { areaId: r.area_id, shown: r.shown === 1 },
-    ),
-  );
+// The towns in the owner's order, hidden ones included.
+const selectTowns = (db: D1Database) => db.prepare("SELECT id, name, logo, cover, shown FROM towns ORDER BY sort");
+type TownRow = { id: string; name: string; logo: string | null; cover: string | null; shown: number };
+const toTowns = (rows: unknown[]): Town[] =>
+  (rows as TownRow[]).map((r) => {
+    const town: Town = { id: r.id, name: r.name, shown: r.shown === 1 };
+    if (r.logo) town.logo = r.logo;
+    if (r.cover) town.cover = r.cover;
+    return town;
+  });
+// The ids places and events may use: every listed town, hidden ones too, so the owner can
+// fill a town before showing it.
+async function townIds(db: D1Database): Promise<string[]> {
+  const rows = await db.prepare("SELECT id FROM towns").all<{ id: string }>();
+  return rows.results.map((r) => r.id);
+}
 
 // Everything E-Laag shows, read in one batch so places and events always belong to the
 // same version: a half-old, half-new download can't happen.
 route("GET", "/v1/content", async (_req, env) => {
-  const [meta, placeRows, eventRows, badgeRows] = await env.DB.batch([
+  const [meta, placeRows, eventRows, townRows] = await env.DB.batch([
     env.DB.prepare("SELECT value FROM meta WHERE key = 'version'"),
     env.DB.prepare("SELECT id, area_id, data FROM places ORDER BY rowid"),
     env.DB.prepare("SELECT id, area_id, data FROM events ORDER BY rowid"),
-    selectBadges(env.DB),
+    selectTowns(env.DB),
   ]);
   const version = Number((meta.results[0] as { value: string } | undefined)?.value ?? 0);
   const places = (placeRows.results as { id: string; area_id: string; data: string }[]).map((r) => ({
@@ -104,7 +112,9 @@ route("GET", "/v1/content", async (_req, env) => {
     areaId: r.area_id,
     ...JSON.parse(r.data),
   }));
-  return json({ version, places, events: toEvents(eventRows.results), badges: toBadges(badgeRows.results) });
+  const towns = toTowns(townRows.results);
+  // `badges` is the old shape, kept for E-Laag apps installed before towns existed.
+  return json({ version, places, events: toEvents(eventRows.results), towns, badges: legacyBadges(towns) });
 });
 
 // Reads a JSON body, or returns null if it isn't JSON.
@@ -174,10 +184,10 @@ async function denyUnlessOwner(req: Request, env: Env): Promise<Response | null>
 
 // Validates the request body as a place, or returns the 400 response to send instead.
 // `sentImages` says whether the body had an `images` field at all.
-async function readPlace(req: Request): Promise<{ place: PlaceInput; sentImages: boolean } | { error: Response }> {
+async function readPlace(req: Request, db: D1Database): Promise<{ place: PlaceInput; sentImages: boolean } | { error: Response }> {
   const body = await readJson(req);
   if (body === null) return { error: json({ error: "bad_request" }, 400) };
-  const check = validatePlace(body);
+  const check = validatePlace(body, await townIds(db));
   if (!check.ok) return { error: json({ error: "invalid", errors: check.errors }, 400) };
   return { place: check.place, sentImages: "images" in (body as object) };
 }
@@ -198,7 +208,7 @@ const versionOf = (r: D1Result) => Number((r.results[0] as { value: string }).va
 route("POST", "/v1/places", async (req, env) => {
   const denied = await denyUnlessOwner(req, env);
   if (denied) return denied;
-  const read = await readPlace(req);
+  const read = await readPlace(req, env.DB);
   if ("error" in read) return read.error;
 
   const { place } = read;
@@ -221,7 +231,7 @@ route("POST", "/v1/places", async (req, env) => {
 route("PUT", "/v1/places/:id", async (req, env, { id }) => {
   const denied = await denyUnlessOwner(req, env);
   if (denied) return denied;
-  const read = await readPlace(req);
+  const read = await readPlace(req, env.DB);
   if ("error" in read) return read.error;
 
   const { place } = read;
@@ -264,10 +274,10 @@ route("DELETE", "/v1/places/:id", async (req, env, { id }) => {
 
 // --- Events (owner-only changes, same pattern as places) ---
 
-async function readEvent(req: Request): Promise<{ event: EventInput } | { error: Response }> {
+async function readEvent(req: Request, db: D1Database): Promise<{ event: EventInput } | { error: Response }> {
   const body = await readJson(req);
   if (body === null) return { error: json({ error: "bad_request" }, 400) };
-  const check = validateEvent(body);
+  const check = validateEvent(body, await townIds(db));
   if (!check.ok) return { error: json({ error: "invalid", errors: check.errors }, 400) };
   return { event: check.event };
 }
@@ -292,7 +302,7 @@ async function eventPhotosOf(db: D1Database, id: string): Promise<string[] | nul
 route("POST", "/v1/events", async (req, env) => {
   const denied = await denyUnlessOwner(req, env);
   if (denied) return denied;
-  const read = await readEvent(req);
+  const read = await readEvent(req, env.DB);
   if ("error" in read) return read.error;
   const { event } = read;
   const id = newEventId(event.areaId, event.title);
@@ -312,7 +322,7 @@ route("POST", "/v1/events", async (req, env) => {
 route("PUT", "/v1/events/:id", async (req, env, { id }) => {
   const denied = await denyUnlessOwner(req, env);
   if (denied) return denied;
-  const read = await readEvent(req);
+  const read = await readEvent(req, env.DB);
   if ("error" in read) return read.error;
   const { event } = read;
   const before = await eventPhotosOf(env.DB, id);
@@ -407,43 +417,66 @@ route("GET", "/v1/photos/:key", async (_req, env, { key }) => {
   });
 });
 
-// --- Badges ---
-// The municipal logos on E-Laag's Home. Dev saves the whole list at once: every town, in order.
+// --- Towns ---
+// The towns E-Laag covers. Dev saves the whole list at once, in its new order.
 
-route("GET", "/v1/badges", async (_req, env) => {
-  const [meta, rows] = await env.DB.batch([selectVersion(env.DB), selectBadges(env.DB)]);
-  return json({ version: versionOf(meta), badges: toBadges(rows.results) });
+route("GET", "/v1/towns", async (_req, env) => {
+  const [meta, rows] = await env.DB.batch([selectVersion(env.DB), selectTowns(env.DB)]);
+  return json({ version: versionOf(meta), towns: toTowns(rows.results) });
 });
 
-route("PUT", "/v1/badges", async (req, env) => {
+const photosOfTowns = (towns: { logo?: string | null; cover?: string | null }[]) =>
+  towns.flatMap((t) => [t.logo, t.cover].filter((u): u is string => !!u));
+
+route("PUT", "/v1/towns", async (req, env) => {
   const denied = await denyUnlessOwner(req, env);
   if (denied) return denied;
   const body = await readJson(req);
   if (body === null || typeof body !== "object") return json({ error: "bad_request" }, 400);
-  const check = validateBadges((body as { badges?: unknown }).badges);
+  const check = validateTowns((body as { towns?: unknown }).towns);
   if (!check.ok) return json({ error: "invalid", errors: check.errors }, 400);
-  const { badges } = check;
-  const old = await selectBadges(env.DB).all<{ logo: string | null }>();
+  const { towns } = check;
+  const old = await selectTowns(env.DB).all<TownRow>();
+  // A town that still has places or events can't go: they'd point at nothing. Hiding it is fine.
+  const keep = new Set(towns.map((t) => t.id));
+  const removed = old.results.filter((r) => !keep.has(r.id));
+  if (removed.length) {
+    const marks = removed.map(() => "?").join(", ");
+    const ids = removed.map((r) => r.id);
+    const used = await env.DB.prepare(
+      `SELECT area_id FROM places WHERE area_id IN (${marks}) UNION SELECT area_id FROM events WHERE area_id IN (${marks})`,
+    )
+      .bind(...ids, ...ids)
+      .all<{ area_id: string }>();
+    const first = removed.find((r) => used.results.some((u) => u.area_id === r.id));
+    if (first) {
+      return json(
+        { error: "in_use", errors: { towns: `${first.name} still has places or events. Hide it instead, or move them first.` } },
+        409,
+      );
+    }
+  }
   // Replace the list and bump the version in one go, so E-Laag never sees half a save.
   const results = await env.DB.batch([
-    env.DB.prepare("DELETE FROM badges"),
-    ...badges.map((b, i) =>
-      env.DB.prepare("INSERT INTO badges (area_id, logo, shown, sort) VALUES (?, ?, ?, ?)").bind(
-        b.areaId,
-        b.logo ?? null,
-        b.shown ? 1 : 0,
+    env.DB.prepare("DELETE FROM towns"),
+    ...towns.map((t, i) =>
+      env.DB.prepare("INSERT INTO towns (id, name, logo, cover, shown, sort) VALUES (?, ?, ?, ?, ?, ?)").bind(
+        t.id,
+        t.name,
+        t.logo ?? null,
+        t.cover ?? null,
+        t.shown ? 1 : 0,
         i,
       ),
     ),
     env.DB.prepare("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'"),
     selectVersion(env.DB),
   ]);
-  // Logos the new list no longer uses are deleted, like photos removed from a place.
+  // Logos and covers the new list no longer uses are deleted, like photos removed from a place.
   const origin = new URL(req.url).origin;
-  const kept = new Set(ownPhotoKeys(badges.flatMap((b) => (b.logo ? [b.logo] : [])), origin));
-  const before = old.results.flatMap((r) => (r.logo ? [r.logo] : []));
-  await forgetPhotos(env, ownPhotoKeys(before, origin).filter((k) => !kept.has(k)));
-  return json({ version: versionOf(results[results.length - 1]), badges });
+  const kept = new Set(ownPhotoKeys(photosOfTowns(towns), origin));
+  await forgetPhotos(env, ownPhotoKeys(photosOfTowns(old.results), origin).filter((k) => !kept.has(k)));
+  return json({ version: versionOf(results[results.length - 1]), towns });
 });
 
 // --- Inquiries ---

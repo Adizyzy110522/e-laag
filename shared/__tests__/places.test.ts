@@ -34,6 +34,13 @@ const errorsOf = (input: unknown) => {
 };
 
 describe("validatePlace", () => {
+  it("accepts any town when no town list is given, and checks it when one is", () => {
+    expect(validatePlace({ ...minimal, areaId: "tabango" }).ok).toBe(true);
+    expect(validatePlace({ ...minimal, areaId: "tabango" }, ["matalom"])).toMatchObject({ ok: false, errors: { areaId: "Unknown town." } });
+    expect(validatePlace({ ...minimal, areaId: "tabango" }, ["matalom", "tabango"]).ok).toBe(true);
+    expect(errorsOf({ ...minimal, areaId: 7 })).toHaveProperty("areaId");
+  });
+
   it("valid sample passes and is normalised", () => {
     const a = validatePlace(full);
     expect(a.ok).toBe(true);
@@ -81,7 +88,7 @@ describe("validatePlace", () => {
   });
 
   it("unknown area / type / amenity rejected", () => {
-    expect(errorsOf({ ...minimal, areaId: "cebu" })).toHaveProperty("areaId");
+    expect(validatePlace({ ...minimal, areaId: "cebu" }, ["matalom", "bato"])).toMatchObject({ ok: false, errors: { areaId: "Unknown town." } });
     expect(errorsOf({ ...minimal, category: "Mall" })).toHaveProperty("category");
     expect(errorsOf({ ...minimal, amenities: ["wifi", "jacuzzi"] })).toHaveProperty("amenities");
   });

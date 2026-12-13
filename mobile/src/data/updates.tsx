@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Alert, AppState } from "react-native";
 import { usePlaces } from "./places";
 import { saveAllPhotos } from "./offline";
+import { townPhotos } from "./towns";
 import { loadDownloadSettings, saveDownloadSettings } from "./downloadSettings";
 import {
   allowed,
@@ -88,7 +89,6 @@ const realPrefetch = (url: string): Promise<boolean> => require("expo-image").Im
 const realIsSaved = async (url: string): Promise<boolean> =>
   (await require("expo-image").Image.getCachePathAsync(url)) !== null;
 
-const logosOf = (c: Pick<Content, "badges">) => c.badges.flatMap((b) => (b.shown && b.logo ? [b.logo] : []));
 
 type JobKind = "update" | "photos";
 type JobOptions = {
@@ -220,7 +220,7 @@ export function UpdatesProvider({
               setStatus(`Saving photos ${done}/${t}…`);
             },
             content.events,
-            logosOf(content),
+            townPhotos(content.towns),
             {
               isSaved,
               skip: failedThisSession.current,

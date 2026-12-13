@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AREAS, PLACE_TYPES, validatePlace } from "../../../shared/places";
+import { PLACE_TYPES, validatePlace } from "../../../shared/places";
 import { ApiError } from "../../src/api";
 import { AmenityGrid } from "../../src/components/AmenityGrid";
 import { ChipPicker, ListEditor, PairListEditor, Section, ToggleChips } from "../../src/components/form";
@@ -10,6 +10,7 @@ import { HoursEditor } from "../../src/components/HoursEditor";
 import { LocationPicker, type Pick } from "../../src/components/LocationPicker";
 import { addressFor } from "../../src/map/street";
 import { areaForTown } from "../../src/map/towns";
+import { useTowns } from "../../src/useTowns";
 import { PhotoPicker } from "../../src/components/PhotoPicker";
 import { Button, ErrorText, Field } from "../../src/components/ui";
 import { emptyForm, fromForm, todayLabel, toForm, type PlaceForm } from "../../src/placeForm";
@@ -19,7 +20,6 @@ import { spacing, type, useTheme } from "../../src/theme";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label, value) => ({ value, label }));
 const TYPE_OPTIONS = PLACE_TYPES.map((v) => ({ value: v, label: v }));
-const AREA_OPTIONS = AREAS.map((a) => ({ value: a.id, label: a.name }));
 
 const same = (a: PlaceForm, b: PlaceForm) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -29,6 +29,9 @@ export default function Editor() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { api, signOut, token } = useSession();
+  // Every listed town, hidden ones marked, so the owner can fill a town before showing it.
+  const { towns } = useTowns();
+  const areaOptions = towns.map((x) => ({ value: x.id, label: x.shown ? x.name : `${x.name} (hidden)` }));
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === "new";
 
@@ -90,7 +93,7 @@ export default function Editor() {
   // A tap on the map: the pin sets the coordinates, picks the area when the town is one
   // E-Laag covers, and fills the address unless the owner has typed their own.
   const onPin = ({ lat, lng, town, street }: Pick) => {
-    const area = areaForTown(town);
+    const area = areaForTown(town, towns);
     const suggested = addressFor(street, town);
     const lastAuto = autoAddress.current; // read now: the form update below runs later
     setForm((f) => {
@@ -255,7 +258,7 @@ export default function Editor() {
             <ChipPicker idPrefix="chip-type" options={TYPE_OPTIONS} value={form.category} onChange={(v) => set("category", v)} />
           </Section>
           <Section label="Area *" error={err("areaId")}>
-            <ChipPicker idPrefix="chip-area" options={AREA_OPTIONS} value={form.areaId} onChange={(v) => set("areaId", v)} />
+            <ChipPicker idPrefix="chip-area" options={areaOptions} value={form.areaId} onChange={(v) => set("areaId", v)} />
           </Section>
 
           <Section label="Location *" error={err("location.lat") ?? err("location.lng")}>

@@ -167,33 +167,56 @@ describe("local events", () => {
   });
 });
 
-describe("local badges", () => {
-  it("starts with every town shown, in the usual order", async () => {
-    const api = createLocalApi(memoryKV());
-    const { badges } = await api.listBadges();
-    expect(badges).toEqual([
+describe("local towns", () => {
+  const ORIGINAL = [
+    { id: "matalom", name: "Matalom", shown: true },
+    { id: "bato", name: "Bato", shown: true },
+    { id: "hilongos", name: "Hilongos", shown: true },
+  ];
+  const tabango = { id: "tabango", name: "Tabango", shown: false };
+
+  it("starts with the three first towns, shown, in the usual order", async () => {
+    expect((await createLocalApi(memoryKV()).listTowns()).towns).toEqual(ORIGINAL);
+  });
+
+  it("turns badges saved before towns existed into towns", async () => {
+    const kv = memoryKV();
+    await createLocalApi(kv).listPlaces();
+    const raw = JSON.parse(kv.data.get("elaag-dev-local-data") as string);
+    raw.badges = [
+      { areaId: "hilongos", shown: false, logo: "file:///photos/h.png" },
       { areaId: "matalom", shown: true },
-      { areaId: "bato", shown: true },
-      { areaId: "hilongos", shown: true },
+    ];
+    kv.data.set("elaag-dev-local-data", JSON.stringify(raw));
+    expect((await createLocalApi(kv).listTowns()).towns).toEqual([
+      { id: "hilongos", name: "Hilongos", shown: false, logo: "file:///photos/h.png" },
+      { id: "matalom", name: "Matalom", shown: true },
+      { id: "bato", name: "Bato", shown: true },
     ]);
   });
 
-  it("saves the list on the phone and bumps the version", async () => {
+  it("saves the list on the phone, with photos still on the phone, and bumps the version", async () => {
     const kv = memoryKV();
     const api = createLocalApi(kv);
-    const { version } = await api.listBadges();
-    const badges = [
-      { areaId: "bato", shown: false, logo: "file:///photos/logo.png" },
-      { areaId: "hilongos", shown: true },
-      { areaId: "matalom", shown: true },
-    ];
-    await expect(api.saveBadges(badges)).resolves.toEqual({ version: version + 1, badges });
-    // A fresh start reads the same list back from the phone.
-    await expect(createLocalApi(kv).listBadges()).resolves.toEqual({ version: version + 1, badges });
+    const { version } = await api.listTowns();
+    const towns = [{ ...tabango, cover: "file:///photos/c.jpg" }, ...ORIGINAL];
+    await expect(api.saveTowns(towns)).resolves.toEqual({ version: version + 1, towns });
+    await expect(createLocalApi(kv).listTowns()).resolves.toEqual({ version: version + 1, towns });
   });
 
-  it("refuses a list missing a town", async () => {
+  it("won't remove a town that still has places", async () => {
     const api = createLocalApi(memoryKV());
-    await expect(api.saveBadges([{ areaId: "bato", shown: true }])).rejects.toMatchObject({ kind: "invalid" });
+    await expect(api.saveTowns([ORIGINAL[0], ORIGINAL[2]])).rejects.toMatchObject({
+      kind: "invalid",
+      fieldErrors: { towns: "Bato still has places or events. Hide it instead, or move them first." },
+    });
+  });
+
+  it("only accepts places in a listed town, hidden ones included", async () => {
+    const api = createLocalApi(memoryKV());
+    const place = { areaId: "tabango", name: "Kuya's Grill", category: "Restaurant", location: { lat: 11.3, lng: 124.0, address: "Tabango" } };
+    await expect(api.createPlace(place as never)).rejects.toMatchObject({ kind: "invalid", fieldErrors: { areaId: "Unknown town." } });
+    await api.saveTowns([...ORIGINAL, tabango]);
+    await expect(api.createPlace(place as never)).resolves.toMatchObject({ areaId: "tabango" });
   });
 });

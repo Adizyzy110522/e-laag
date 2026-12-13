@@ -9,6 +9,11 @@ const errorsOf = (input: unknown) => {
 };
 
 describe("validateEvent", () => {
+  it("accepts any town when no town list is given, and checks it when one is", () => {
+    expect(validateEvent({ ...base, areaId: "tabango" }).ok).toBe(true);
+    expect(validateEvent({ ...base, areaId: "tabango" }, ["bato"])).toMatchObject({ ok: false, errors: { areaId: "Unknown town." } });
+  });
+
   it("accepts a minimal event", () => {
     const r = validateEvent(base);
     expect(r.ok).toBe(true);
@@ -31,8 +36,9 @@ describe("validateEvent", () => {
   });
 
   it("rejects unknown area, bad date shape, title over 80", () => {
-    const e = errorsOf({ ...base, areaId: "manila", start: "12/08/2026", title: "x".repeat(81) });
-    expect(e.areaId).toBeTruthy();
+    const r = validateEvent({ ...base, areaId: "manila", start: "12/08/2026", title: "x".repeat(81) }, ["bato"]);
+    const e = r.ok ? ({} as Record<string, string>) : r.errors;
+    expect(e.areaId).toBe("Unknown town.");
     expect(e.start).toBeTruthy();
     expect(e.title).toBeTruthy();
   });

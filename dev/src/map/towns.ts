@@ -1,4 +1,4 @@
-import { AREAS, type AreaId } from "../../../shared/places";
+import type { Town as ElaagTown } from "../../../shared/towns";
 import { loadTowns } from "./townData";
 
 /** n name · p province · b bounding box · r polygons as flat [lng, lat, …] rings, outer ring first. */
@@ -25,8 +25,8 @@ export function townAt(lng: number, lat: number, towns: Town[] = loadTowns()): s
   return null;
 }
 
-// Which of E-Laag's areas a town is, if any.
-export function areaForTown(town: string | null): AreaId | null {
+// Which of E-Laag's towns (hidden ones included) a map town is, if any.
+export function areaForTown(town: string | null, towns: ElaagTown[]): string | null {
   if (!town) return null;
-  return AREAS.find((a) => a.name.toLowerCase() === town.toLowerCase())?.id ?? null;
+  return towns.find((t) => t.name.toLowerCase() === town.toLowerCase())?.id ?? null;
 }

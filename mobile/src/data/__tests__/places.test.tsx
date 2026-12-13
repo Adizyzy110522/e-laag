@@ -3,7 +3,7 @@ import { AppState, Text } from "react-native";
 import { PlacesProvider, usePlaces, type PlaceStore, type PlaceFetchers } from "../places";
 import { places as samplePlaces, type Place } from "../mock";
 import type { Event } from "../../../../shared/events";
-import type { Badge } from "../../../../shared/badges";
+import { ORIGINAL_TOWNS, type Town } from "../../../../shared/towns";
 
 // A tiny in-memory stand-in for the phone's key-value store. `initial` is what's saved under
 // "elaag-content"; `legacy` is an old "elaag-places" copy from before events.
@@ -35,7 +35,7 @@ const event = (id: string, title = id): Event => ({
   sponsors: [],
 });
 
-function fakeFetchers(version: number, list: Place[], events: Event[] = [], badges: Badge[] = []): PlaceFetchers & { versionCalls: number; placeCalls: number } {
+function fakeFetchers(version: number, list: Place[], events: Event[] = [], towns: Town[] = ORIGINAL_TOWNS): PlaceFetchers & { versionCalls: number; placeCalls: number } {
   const f = {
     versionCalls: 0,
     placeCalls: 0,
@@ -45,7 +45,7 @@ function fakeFetchers(version: number, list: Place[], events: Event[] = [], badg
     },
     fetchContent: async () => {
       f.placeCalls++;
-      return { version, places: list, events, badges };
+      return { version, places: list, events, towns };
     },
   };
   return f;
@@ -108,22 +108,37 @@ describe("usePlaces", () => {
     expect(latest.places.map((p) => p.name)).toEqual(["Good"]);
   });
 
-  it("a saved copy from before badges still loads, with no badges saved", async () => {
-    const store = fakeStore(JSON.stringify({ version: 9, places: [one("x", "Saved")], events: [] }));
+  it("a saved copy from before towns still shows the three first towns, with its badge settings", async () => {
+    const badges = [{ areaId: "bato", shown: false }];
+    const store = fakeStore(JSON.stringify({ version: 9, places: [one("x", "Saved")], events: [], badges }));
     await mount(store, fakeFetchers(9, []));
-    expect(latest.places.map((p) => p.name)).toEqual(["Saved"]);
-    expect(latest.badges).toEqual([]);
+    expect(latest.towns.map((t) => [t.id, t.shown])).toEqual([["bato", false], ["matalom", true], ["hilongos", true]]);
+    expect(latest.areas.map((a) => a.id)).toEqual(["matalom", "hilongos"]);
   });
 
-  it("downloads, keeps and saves the badges with everything else", async () => {
+  it("downloads, keeps and saves the towns with everything else", async () => {
     const store = fakeStore();
-    const badges = [{ areaId: "bato", shown: false }];
-    await mount(store, fakeFetchers(5, [one("n", "New")], [], badges));
-    expect(latest.badges).toEqual(badges);
-    expect(JSON.parse(store.saved!)).toMatchObject({ version: 5, badges });
+    const towns = [{ id: "tabango", name: "Tabango", shown: true }, ...ORIGINAL_TOWNS];
+    await mount(store, fakeFetchers(5, [one("n", "New")], [], towns));
+    expect(latest.towns).toEqual(towns);
+    expect(JSON.parse(store.saved!)).toMatchObject({ version: 5, towns });
     // And a fresh start reads them back from the phone.
     await mount(store, fakeFetchers(5, []));
-    expect(latest.badges).toEqual(badges);
+    expect(latest.areas.map((a) => a.id)).toEqual(["tabango", "matalom", "bato", "hilongos"]);
+  });
+
+  it("keeps places and events in a hidden town out of sight, but still opens them directly", async () => {
+    const store = fakeStore();
+    const towns = ORIGINAL_TOWNS.map((t) => (t.id === "bato" ? { ...t, shown: false } : t));
+    const inBato = { ...one("b", "Bato Grill"), areaId: "bato" };
+    const inMatalom = { ...one("m", "Matalom Inn"), areaId: "matalom" };
+    const fiesta = { ...event("e", "Bato Fiesta"), areaId: "bato" };
+    await mount(store, fakeFetchers(5, [inBato, inMatalom], [fiesta], towns));
+    expect(latest.places.map((p) => p.name)).toEqual(["Matalom Inn"]);
+    expect(latest.events).toEqual([]);
+    expect(latest.getPlace(inBato.id)?.name).toBe("Bato Grill");
+    expect(latest.getEvent(fiesta.id)?.title).toBe("Bato Fiesta");
+    expect(latest.areas.map((a) => a.id)).toEqual(["matalom", "hilongos"]);
   });
 
   it("swaps in and saves a newer server list", async () => {
@@ -177,7 +192,7 @@ describe("usePlaces", () => {
     let version = 0;
     const f: PlaceFetchers = {
       fetchVersion: async () => version,
-      fetchContent: async () => ({ version, places: [one("f", "Fresh")], events: [event("e", "Fresh fiesta")], badges: [] }),
+      fetchContent: async () => ({ version, places: [one("f", "Fresh")], events: [event("e", "Fresh fiesta")], towns: ORIGINAL_TOWNS }),
     };
     await mount(fakeStore(), f);
     version = 2;
@@ -253,7 +268,7 @@ describe("usePlaces", () => {
       fetchVersion: async () => {
         throw new Error("offline");
       },
-      fetchContent: async () => ({ version: 0, places: [], events: [], badges: [] }),
+      fetchContent: async () => ({ version: 0, places: [], events: [], towns: ORIGINAL_TOWNS }),
     };
     await render(
       <PlacesProvider store={fakeStore()} fetchers={f}>

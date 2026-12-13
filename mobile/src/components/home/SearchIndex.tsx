@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, type, useTheme } from "../../theme/brand";
-import { areas } from "../../data/mock";
+import { townName } from "../../data/towns";
 import { usePlaces } from "../../data/places";
 import { searchIndex } from "../../data/search";
 import { cardLabel } from "../../data/events";
@@ -29,18 +29,18 @@ export function SearchIndex({
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { places, events } = usePlaces();
+  const { places, events, towns, areas } = usePlaces();
   const rows = useMemo<Row[]>(() => {
     const now = new Date();
     const r = searchIndex(q, areas, places, events, now);
-    const areaName = (id: string) => areas.find((a) => a.id === id)?.name ?? "";
+    const areaName = (id: string) => townName(towns, id);
     return [
       ...r.areas.map((a): Row => ({ kind: "area", id: a.id, name: a.name })),
       // "Coming up · Jan 25 · Bato", like the banner's label
       ...r.events.map((e): Row => ({ kind: "event", id: e.id, name: e.title, sub: `${cardLabel(e, now)} · ${areaName(e.areaId)}` })),
       ...r.places.map((p): Row => ({ kind: "place", id: p.id, name: p.name, sub: `${p.category} · ${areaName(p.areaId)}` })),
     ];
-  }, [q, places, events]);
+  }, [q, places, events, towns, areas]);
 
   return (
     <FlatList

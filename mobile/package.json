@@ -58,7 +58,7 @@
       "\\.(pmtiles|mbtiles|bin|pbf)$": "<rootDir>/test/assetStub.js",
       "bundled-places\\.json$": "<rootDir>/test/bundledPlacesStub.js",
       "bundled-events\\.json$": "<rootDir>/test/bundledEventsStub.js",
-      "bundled-badges\\.json$": "<rootDir>/test/bundledBadgesStub.js"
+      "bundled-towns\\.json$": "<rootDir>/test/bundledTownsStub.js"
     },
     "testTimeout": 15000
   }

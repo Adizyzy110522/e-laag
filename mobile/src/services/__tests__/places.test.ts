@@ -1,6 +1,6 @@
 import { places as samples } from "../../data/mock";
 import { API_URL } from "../api";
-import { cleanBadges, cleanEventList, cleanPlaceList, fetchContent, fetchVersion, isPlaceList } from "../places";
+import { cleanEventList, cleanTowns, cleanPlaceList, fetchContent, fetchVersion, isPlaceList } from "../places";
 import type { Event } from "../../../../shared/events";
 
 const fiesta: Event = {
@@ -41,14 +41,27 @@ describe("fetchVersion", () => {
 describe("fetchContent", () => {
   it("returns the version, places and events from one request", async () => {
     const { fn, calls } = fakeFetch(200, { version: 3, places: samples, events: [fiesta] });
-    await expect(fetchContent(fn)).resolves.toEqual({ version: 3, places: samples, events: [fiesta], badges: [] });
+    await expect(fetchContent(fn)).resolves.toMatchObject({ version: 3, places: samples, events: [fiesta] });
     expect(calls).toEqual([`${API_URL}/v1/content`]);
   });
 
-  it("includes the badges, cleaned", async () => {
-    const badges = [{ areaId: "bato", shown: false, logo: "https://api.test/v1/photos/1-a.png" }, { areaId: 7 }];
+  it("includes the towns, cleaned, and keeps a place in a newly added town", async () => {
+    const towns = [{ id: "tabango", name: "Tabango", shown: true }, { id: 7 }];
+    const tabango = { ...samples[0], id: "tabango-1", areaId: "tabango" };
+    const { fn } = fakeFetch(200, { version: 3, places: [...samples, tabango], events: [], towns, badges: [] });
+    const content = await fetchContent(fn);
+    expect(content.towns).toEqual([towns[0]]);
+    expect(content.places.map((p) => p.id)).toContain("tabango-1");
+  });
+
+  it("an older backend without towns gives the first three, with its badge settings", async () => {
+    const badges = [{ areaId: "bato", shown: false, logo: "https://api.test/v1/photos/1-a.png" }];
     const { fn } = fakeFetch(200, { version: 3, places: samples, events: [], badges });
-    expect((await fetchContent(fn)).badges).toEqual([badges[0]]);
+    expect((await fetchContent(fn)).towns).toEqual([
+      { id: "bato", name: "Bato", shown: false, logo: "https://api.test/v1/photos/1-a.png" },
+      { id: "matalom", name: "Matalom", shown: true },
+      { id: "hilongos", name: "Hilongos", shown: true },
+    ]);
   });
 
   it("cleans both lists, leaving out what can't be shown", async () => {
@@ -138,26 +151,44 @@ describe("cleanEventList", () => {
   });
 });
 
-describe("cleanBadges", () => {
-  it("keeps good badges in order, dropping broken ones and bad logos", () => {
+describe("cleanTowns", () => {
+  const ORIGINAL = [
+    { id: "matalom", name: "Matalom", shown: true },
+    { id: "bato", name: "Bato", shown: true },
+    { id: "hilongos", name: "Hilongos", shown: true },
+  ];
+
+  it("keeps good towns in order, dropping broken ones and bad photos", () => {
     expect(
-      cleanBadges([
-        { areaId: "hilongos", shown: true, logo: "https://x/l.png" },
-        { areaId: "bato", shown: "yes" },
-        { shown: true },
-        { areaId: "matalom", shown: false, logo: 5 },
-        { areaId: "tacloban", shown: true },
+      cleanTowns([
+        { id: "tabango", name: "Tabango", shown: false, cover: "https://x/c.jpg" },
+        { id: "bato", name: "Bato", shown: "yes" },
+        { name: "Nowhere", shown: true },
+        { id: "matalom", name: "Matalom", shown: true, logo: 5 },
       ]),
     ).toEqual([
-      { areaId: "hilongos", shown: true, logo: "https://x/l.png" },
-      { areaId: "matalom", shown: false },
-      // A town this app doesn't know yet is kept; Home simply has no area for it.
-      { areaId: "tacloban", shown: true },
+      { id: "tabango", name: "Tabango", shown: false, cover: "https://x/c.jpg" },
+      { id: "matalom", name: "Matalom", shown: true },
     ]);
   });
 
-  it("treats anything that isn't a list as no badges saved", () => {
-    expect(cleanBadges(undefined)).toEqual([]);
-    expect(cleanBadges({})).toEqual([]);
+  it("builds the towns from older badges when there are no towns", () => {
+    expect(
+      cleanTowns(undefined, [
+        { areaId: "hilongos", shown: false, logo: "https://x/h.png" },
+        { areaId: "bato", shown: true },
+        { areaId: "nowhere", shown: true },
+      ]),
+    ).toEqual([
+      { id: "hilongos", name: "Hilongos", shown: false, logo: "https://x/h.png" },
+      { id: "bato", name: "Bato", shown: true },
+      { id: "matalom", name: "Matalom", shown: true },
+    ]);
+  });
+
+  it("falls back to the three first towns when there's nothing usable", () => {
+    expect(cleanTowns(undefined)).toEqual(ORIGINAL);
+    expect(cleanTowns([])).toEqual(ORIGINAL);
+    expect(cleanTowns([{ id: 1 }], "x")).toEqual(ORIGINAL);
   });
 });

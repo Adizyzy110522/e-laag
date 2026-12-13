@@ -262,6 +262,19 @@ describe("Place editor", () => {
     expect(screen.getByTestId("pin-details")).toHaveTextContent("Bato · Rizal Street · Lat 10.3291 · Lng 124.7882");
   });
 
+  it("offers every listed town, marking hidden ones, and a pin there picks it", async () => {
+    fakeApi.listTowns.mockResolvedValue({
+      version: 1,
+      towns: [{ id: "bato", name: "Bato", shown: true }, { id: "tabango", name: "Tabango", shown: false }],
+    });
+    await open("new");
+    expect(await screen.findByTestId("chip-area-tabango")).toHaveTextContent("Tabango (hidden)");
+    expect(screen.getByTestId("chip-area-bato")).toHaveTextContent("Bato");
+    expect(screen.queryByTestId("chip-area-matalom")).toBeNull();
+    await tapMap(124.4, 11.31);
+    await waitFor(() => expect(screen.getByTestId("chip-area-tabango").props.accessibilityState).toMatchObject({ selected: true }));
+  });
+
   it("a pin outside E-Laag's towns keeps the area and says so", async () => {
     await open("new");
     await press("chip-area-matalom");

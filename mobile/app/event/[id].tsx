@@ -5,7 +5,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, motion, palette, radius, type, useTheme } from "../../src/theme/brand";
-import { areas } from "../../src/data/mock";
+import { townName } from "../../src/data/towns";
 import { usePlaces } from "../../src/data/places";
 import { dateKey, dayText, eventHasEnded, rangeText, startingDay } from "../../src/data/events";
 import { PrimaryButton } from "../../src/components/brand";
@@ -83,7 +83,7 @@ function Section({ icon, label, children }: { icon: IconName; label: string; chi
 // sections that have something in them.
 export default function EventScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getEvent, places } = usePlaces();
+  const { getEvent, places, towns } = usePlaces();
   const event = getEvent(id);
   const t = useTheme();
   const router = useRouter();
@@ -132,7 +132,7 @@ export default function EventScreen() {
     );
   }
 
-  const town = areas.find((a) => a.id === event.areaId)?.name ?? "";
+  const town = townName(towns, event.areaId);
   const ended = eventHasEnded(event, now);
   const today = dateKey(now);
   const partners = event.partnerPlaceIds.flatMap((pid) => places.filter((p) => p.id === pid));

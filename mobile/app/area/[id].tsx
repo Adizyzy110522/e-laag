@@ -24,7 +24,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fonts, type, useTheme } from "../../src/theme/brand";
 import { Card, SearchField } from "../../src/components/ui";
-import { areas } from "../../src/data/mock";
 import { usePlaces } from "../../src/data/places";
 import { areaEventLabel, areaEvents } from "../../src/data/events";
 import { AreaEventCard } from "../../src/components/event/AreaEventCard";
@@ -45,8 +44,9 @@ export default function AreaScreen() {
   const exit = useRef(new Animated.Value(0)).current;
   const leaving = useRef(false);
   const firstFocus = useRef(true);
-  const area = areas.find((a) => a.id === id);
-  const { places, events } = usePlaces();
+  const { places, events, towns } = usePlaces();
+  // Any listed town, hidden ones too, so a page opened directly still has its name.
+  const area = towns.find((a) => a.id === id);
   const cardW = (width - 48 - 12) / 2;
 
   const list = useMemo(

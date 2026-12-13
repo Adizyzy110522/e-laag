@@ -33,8 +33,8 @@ describe("Home", () => {
     expect(router.push).toHaveBeenLastCalledWith("/inquiries");
     await fireEvent.press(screen.getByTestId("card-events"));
     expect(router.push).toHaveBeenLastCalledWith("/events");
-    await fireEvent.press(screen.getByTestId("card-badges"));
-    expect(router.push).toHaveBeenLastCalledWith("/badges");
+    // Badges live in Municipalities now: one list for each town's badge and area.
+    expect(screen.queryByTestId("card-badges")).toBeNull();
   });
 
   it("lists places with the most recently changed first; tapping one opens it", async () => {

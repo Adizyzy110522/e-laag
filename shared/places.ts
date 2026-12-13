@@ -15,12 +15,8 @@ export const PLACE_TYPES = [
 export type PlaceType = (typeof PLACE_TYPES)[number];
 
 // The towns E-Laag covers today.
-export const AREAS = [
-  { id: "matalom", name: "Matalom" },
-  { id: "bato", name: "Bato" },
-  { id: "hilongos", name: "Hilongos" },
-] as const;
-export type AreaId = (typeof AREAS)[number]["id"];
+// A town's id. Towns are data now (see towns.ts), so any id the stored list knows is valid.
+export type AreaId = string;
 
 // Amenity icons E-Laag knows how to draw, in its catalogue order.
 export const AMENITY_KEYS = [
@@ -87,7 +83,10 @@ const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFin
 // Checks anything that claims to be a place (usually a request body) and hands back a
 // tidy copy: strings trimmed, missing lists turned into []. On failure, `errors` is keyed
 // by field path ("name", "location.address") so a form can show each message by its field.
-export function validatePlace(input: unknown): PlaceCheck {
+// `townIds`, when given, is the list of towns the place may be in (the backend passes its stored
+// list). Without it, any town id passes: E-Laag tidies downloaded places that way, so a place in
+// a newly added town isn't thrown away.
+export function validatePlace(input: unknown, townIds?: readonly string[]): PlaceCheck {
   if (!isObj(input)) return { ok: false, errors: { place: "Expected a place object." } };
   const errors: Record<string, string> = {};
 
@@ -147,7 +146,7 @@ export function validatePlace(input: unknown): PlaceCheck {
 
   const areaId = input.areaId;
   if (areaId === undefined || areaId === null || areaId === "") errors.areaId = "Area is required.";
-  else if (!AREAS.some((a) => a.id === areaId)) errors.areaId = "Unknown area.";
+  else if (typeof areaId !== "string" || (townIds && !townIds.includes(areaId))) errors.areaId = "Unknown town.";
 
   // The pin and address. A missing location object is treated as all of it missing.
   const loc = isObj(input.location) ? input.location : {};

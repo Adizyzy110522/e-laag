@@ -1,5 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { areas, places } from "../../../data/mock";
+import { places } from "../../../data/mock";
+import { ORIGINAL_TOWNS } from "../../../../../shared/towns";
+
+// The towns the tests' content falls back to: the three first ones, all shown.
+const areas = ORIGINAL_TOWNS.map((t) => ({ id: t.id, name: t.name, image: "" }));
 import { searchIndex } from "../../../data/search";
 import { SearchIndex } from "../SearchIndex";
 

@@ -3,7 +3,7 @@
 import { File } from "expo-file-system";
 import type { Place, PlaceInput } from "../../shared/places";
 import type { Event, EventInput } from "../../shared/events";
-import type { Badge } from "../../shared/badges";
+import type { Town } from "../../shared/towns";
 
 export type ApiErrorKind =
   | "offline" // no connection, or no answer in time
@@ -34,8 +34,8 @@ export type PlaceList = { version: number; places: Place[]; changedAt?: Record<s
 // What the Events screens get from listEvents.
 export type EventList = { version: number; events: Event[] };
 
-// Every town's badge, in order, as the Badges screen gets it.
-export type BadgeList = { version: number; badges: Badge[] };
+// Every town E-Laag covers, in order, hidden ones included, as the Municipalities screen gets it.
+export type TownList = { version: number; towns: Town[] };
 
 export class ApiError extends Error {
   constructor(
@@ -110,6 +110,9 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
           throw new ApiError("invalid", { images: "That picture isn't a JPEG or PNG." });
         }
         throw new ApiError("server");
+      case 409:
+        // A save the backend refused because of other data, e.g. removing a town that has places.
+        throw new ApiError("invalid", data.errors as Record<string, string>);
       case 413:
         throw new ApiError("invalid", { images: "That photo is too big to upload." });
       case 401:
@@ -174,13 +177,14 @@ export function createApi({ baseUrl, fetch: doFetch = fetch, getToken, timeoutMs
     setInquiryDone: async (id: string, done: boolean) => {
       await call("PUT", `/v1/inquiries/${encodeURIComponent(id)}`, { done }, true);
     },
-    listBadges: () => call<BadgeList>("GET", "/v1/badges"),
-    saveBadges: async (badges: Badge[]) => {
-      // Like photos: a logo still on this phone would be a broken picture for everyone.
-      if (badges.some((b) => b.logo !== undefined && !b.logo.startsWith("https://"))) {
-        throw new ApiError("invalid", { badges: "Some logos haven't uploaded yet. Please try saving again." });
+    listTowns: () => call<TownList>("GET", "/v1/towns"),
+    saveTowns: async (towns: Town[]) => {
+      // Like place photos: a logo or cover still on this phone would be a broken picture for everyone.
+      const onPhone = (u?: string) => u !== undefined && !u.startsWith("https://");
+      if (towns.some((t) => onPhone(t.logo) || onPhone(t.cover))) {
+        throw new ApiError("invalid", { towns: "A photo hasn't uploaded yet. Please try saving again." });
       }
-      return call<BadgeList>("PUT", "/v1/badges", { badges }, true);
+      return call<TownList>("PUT", "/v1/towns", { towns }, true);
     },
     // Uploads one photo file (already shrunk) and returns the address everyone can load it from.
     // Photos are JPEG; logos are PNG.
