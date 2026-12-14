@@ -1,5 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react-native";
-import { router } from "expo-router";
+import { useEffect } from "react";
+import { act } from "@testing-library/react-native";
+import { router, useFocusEffect } from "expo-router";
 import EventsList from "../../app/events/index";
 import { ApiError } from "../api";
 import type { Event } from "../../../shared/events";
@@ -40,23 +42,86 @@ describe("Events list", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it("groups events into on now, coming up and ended, each sorted by start", async () => {
+  it("All opens first and lists Coming up, Ongoing, Ended with a divider each", async () => {
     await renderApp(<EventsList />);
     await waitFor(() => expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(5));
     const order = screen.getAllByTestId(/^event-row-|^group-/).map((n) => n.props.testID);
     expect(order).toEqual([
-      "group-now",
-      "event-row-today-end",
-      "event-row-now",
       "group-upcoming",
       "event-row-soon",
       "event-row-later",
+      "group-now",
+      "event-row-today-end",
+      "event-row-now",
       "group-ended",
       "event-row-past",
     ]);
-    expect(screen.getByText("On now")).toBeTruthy();
     expect(screen.getByText("Coming up")).toBeTruthy();
+    expect(screen.getByText("Ongoing")).toBeTruthy();
     expect(screen.getByText("Ended")).toBeTruthy();
+    for (const k of ["upcoming", "now", "ended"]) expect(screen.getByTestId(`divider-${k}`)).toBeTruthy();
+    expect(screen.getByTestId("events-tab-all").props.accessibilityState).toEqual({ selected: true });
+  });
+
+  it("each tab lists only its group, without dividers", async () => {
+    await renderApp(<EventsList />);
+    await waitFor(() => expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(5));
+    await fireEvent.press(screen.getByTestId("events-tab-now"));
+    expect(screen.getAllByTestId(/^event-row-/).map((n) => n.props.testID)).toEqual(["event-row-today-end", "event-row-now"]);
+    expect(screen.queryAllByTestId(/^group-|^divider-/)).toHaveLength(0);
+    const tab = screen.getByTestId("events-tab-now");
+    expect(tab.props.accessibilityRole).toBe("tab");
+    expect(tab.props.accessibilityState).toEqual({ selected: true });
+    expect(screen.getByTestId("events-tab-all").props.accessibilityState).toEqual({ selected: false });
+    await fireEvent.press(screen.getByTestId("events-tab-upcoming"));
+    expect(screen.getAllByTestId(/^event-row-/).map((n) => n.props.testID)).toEqual(["event-row-soon", "event-row-later"]);
+  });
+
+  it("tabs show their counts", async () => {
+    await renderApp(<EventsList />);
+    await waitFor(() => expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(5));
+    const count = (k: string) => within(screen.getByTestId(`events-tab-${k}`)).getByTestId("tab-count").props.children;
+    expect([count("all"), count("upcoming"), count("now"), count("ended")]).toEqual([5, 2, 2, 1]);
+    expect(within(screen.getByTestId("events-tab-upcoming")).getByText("COMING UP")).toBeTruthy();
+    expect(within(screen.getByTestId("events-tab-now")).getByText("ONGOING")).toBeTruthy();
+  });
+
+  it("a failed reload keeps the tabs, so a filtered list can still be changed", async () => {
+    // Keep the screen's focus callback, so the test can bring the screen back into view.
+    let refocus: () => void = () => {};
+    jest.mocked(useFocusEffect).mockImplementation((cb) => {
+      refocus = cb as () => void;
+      useEffect(cb, []); // eslint-disable-line react-hooks/exhaustive-deps
+    });
+    await renderApp(<EventsList />);
+    await waitFor(() => expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(5));
+    await fireEvent.press(screen.getByTestId("events-tab-ended"));
+    fakeApi.listEvents.mockRejectedValueOnce(new ApiError("offline"));
+    await act(async () => refocus());
+    expect(await screen.findByText("No connection, try again.")).toBeTruthy();
+    expect(screen.getByTestId("events-tab-ended").props.accessibilityState).toEqual({ selected: true });
+    await fireEvent.press(screen.getByTestId("events-tab-all"));
+    expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(5);
+  });
+
+  it("shows what E-Laag's banner is showing, beside the title", async () => {
+    await renderApp(<EventsList />);
+    await waitFor(() => expect(screen.getAllByTestId(/^event-row-/)).toHaveLength(5));
+    const card = screen.getByTestId("banner-ticker");
+    // On the banner: today's first (Bato Fiesta, Last Day Fair), then Night Run, Christmas Bazaar.
+    expect(within(card).getByTestId("banner-ticker-count").props.children).toBe(4);
+    expect(within(card).getByTestId("banner-ticker-title").props.children).toBe("Bato Fiesta");
+  });
+
+  it("an empty tab says so", async () => {
+    fakeApi.listEvents.mockResolvedValue({ version: 1, events: [ev("later", "matalom", "Christmas Bazaar", "2026-12-26", "2026-12-28")] });
+    await renderApp(<EventsList />);
+    await screen.findByTestId("event-row-later");
+    await fireEvent.press(screen.getByTestId("events-tab-ended"));
+    expect(screen.getByText("No ended events.")).toBeTruthy();
+    expect(screen.queryAllByTestId(/^event-row-/)).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("events-tab-now"));
+    expect(screen.getByText("No ongoing events.")).toBeTruthy();
   });
 
   it("each row shows the title, town and dates, and opens the event", async () => {

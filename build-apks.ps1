@@ -9,7 +9,7 @@
   Open it in its own new window (what Claude uses):
       Start-Process powershell -ArgumentList '-NoExit','-ExecutionPolicy','Bypass','-File','C:\dev\e-laag\build-apks.ps1'
 
-  When it's done it plays a tone, then a voice says the APKs are ready (or that the build failed).
+  When it's done, the window's title and a green (or red) banner say how it went. No sound.
 #>
 param(
   [ValidateSet("all", "mobile", "dev")]
@@ -31,18 +31,6 @@ function Write-Banner([string]$text, [string]$color = "Cyan") {
   Write-Host ("=" * 60) -ForegroundColor $color
   Write-Host "  $text" -ForegroundColor $color
   Write-Host ("=" * 60) -ForegroundColor $color
-}
-
-# A tone, then a voice saying how it went.
-function Send-Announcement([string]$words, [bool]$ok) {
-  try {
-    $tone = if ($ok) { "C:\Windows\Media\Alarm01.wav" } else { "C:\Windows\Media\Windows Critical Stop.wav" }
-    (New-Object Media.SoundPlayer $tone).PlaySync()
-  } catch { [Console]::Beep(880, 400) }
-  try {
-    Add-Type -AssemblyName System.Speech
-    (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak($words)
-  } catch { }
 }
 
 # Who signed an APK: the certificate's name and its SHA-256 fingerprint, read with apksigner from
@@ -90,7 +78,6 @@ foreach ($app in $apps) {
   if ($code -ne 0) {
     $host.UI.RawUI.WindowTitle = "APK build FAILED - $($app.Name)"
     Write-Banner "$($app.Name) failed to build (exit code $code). Scroll up for the error." "Red"
-    Send-Announcement "The $($app.Name) build failed." $false
     exit $code
   }
 
@@ -102,7 +89,6 @@ foreach ($app in $apps) {
   if (-not $signer -or $signer.Name -like "*CN=Android Debug*") {
     $host.UI.RawUI.WindowTitle = "APK build FAILED - $($app.Name)"
     Write-Banner "$($app.Name) is signed with the public debug key, not the E-Laag release key. Run make-release-key.ps1 once, then build again." "Red"
-    Send-Announcement "The $($app.Name) build isn't signed with the release key." $false
     exit 1
   }
   Write-Host "  Signed with: $($signer.Name)" -ForegroundColor Green
@@ -120,4 +106,3 @@ foreach ($app in $apps) {
 $host.UI.RawUI.WindowTitle = "APKs ready"
 $all = [math]::Round(((Get-Date) - $started).TotalMinutes, 1)
 Write-Banner "All done in $all min (100%). On your Desktop: $($built -join ', ')" "Green"
-Send-Announcement "The APKs are ready." $true

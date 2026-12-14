@@ -2,13 +2,21 @@
 // in shared/events.ts; these helpers turn an event into what E-Laag's screens show.
 import type { Activity, Event } from "../../../shared/events";
 import { clockText } from "../../../shared/time";
+import {
+  dateKey,
+  eventHasEnded,
+  homeEvents,
+  isActivityNow,
+  keptAfterEnd,
+  lastNightStillOn,
+  notStarted,
+  yesterdayOf,
+} from "../../../shared/eventTime";
+
+// When events are on, and what Home's banner shows, live in shared/eventTime.ts (Dev reads them too).
+export { dateKey, eventHasEnded, homeEvents, isActivityNow };
 
 const pad = (n: number) => String(n).padStart(2, "0");
-
-/** The phone's own calendar date (not UTC), as "YYYY-MM-DD". */
-export function dateKey(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 
 /** The events running today, first and last day included, in the order given. */
 export function eventsToday(events: Event[], now: Date): Event[] {
@@ -36,27 +44,6 @@ export function dayText(iso: string): string {
 /** "Dec 8 – Dec 21", or just "Dec 12" for a one-day event. */
 export const rangeText = (start: string, end: string) =>
   start === end ? dayText(start) : `${dayText(start)} – ${dayText(end)}`;
-
-const notStarted = (e: Event, now: Date) => e.start > dateKey(now);
-
-/** True for an ended event Dev kept on the banner (and didn't hide). */
-const keptAfterEnd = (e: Event) => e.bannerKeep === true && e.bannerHidden !== true;
-
-/**
- * The events Home's banner shows, in order: the ones on today (as given), then the ones coming
- * up (soonest first, however far ahead), then ended ones Dev chose to keep (latest ended first).
- * Dev can hide any event from the banner; an ended one leaves on its own unless kept.
- */
-export function homeEvents(events: Event[], now: Date): Event[] {
-  const shown = events.filter((e) => e.bannerHidden !== true);
-  const ended = shown.filter((e) => eventHasEnded(e, now));
-  const live = shown.filter((e) => !ended.includes(e));
-  return [
-    ...live.filter((e) => !notStarted(e, now)),
-    ...live.filter((e) => notStarted(e, now)).sort((a, b) => a.start.localeCompare(b.start)),
-    ...ended.filter(keptAfterEnd).sort((a, b) => b.end.localeCompare(a.end)),
-  ];
-}
 
 /** The card's small label: "Happening today", "Coming up · Jan 5" before it starts, or "Ended · Dec 13" after. */
 export const cardLabel = (e: Event, now: Date) =>
@@ -108,18 +95,6 @@ export function allEvents(
   };
 }
 
-// The day before `now`, on the phone's calendar.
-const yesterdayOf = (now: Date) => dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-
-// True while one of yesterday's activities runs past midnight into this morning.
-const lastNightStillOn = (e: Event, now: Date) => {
-  const yesterday = yesterdayOf(now);
-  return e.activities.some((a) => a.date === yesterday && isActivityNow(a, now));
-};
-
-/** True once the event's last day is over (a last-night activity still running counts as not over). */
-export const eventHasEnded = (e: Event, now: Date) => e.end < dateKey(now) && !lastNightStillOn(e, now);
-
 /**
  * The day the schedule opens on: today while the event runs, else its first or last day. Just
  * after midnight, while last night's activity still runs, it opens on last night instead.
@@ -158,28 +133,6 @@ export function dayActivities(e: Event, day: string): { main?: Activity; rest: A
   const list = e.activities.filter((a) => a.date === day).sort((a, b) => a.time.localeCompare(b.time));
   const main = list.find((a) => a.featured) ?? list[0];
   return { main, rest: list.filter((a) => a !== main) };
-}
-
-const minutes = (hhmm: string) => {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
-};
-
-// An activity with no end time counts as happening for its first hour.
-const NO_END_MINUTES = 60;
-
-/** True while the activity is happening. An end time earlier than the start is the next morning. */
-export function isActivityNow(a: Activity, now: Date): boolean {
-  const [y, m, d] = a.date.split("-").map(Number);
-  const start = new Date(y, m - 1, d, 0, minutes(a.time)).getTime();
-  let end: number;
-  if (!a.endTime) end = start + NO_END_MINUTES * 60_000;
-  else {
-    const endMin = minutes(a.endTime);
-    end = new Date(y, m - 1, d + (endMin < minutes(a.time) ? 1 : 0), 0, endMin).getTime();
-  }
-  const t = now.getTime();
-  return start <= t && t < end;
 }
 
 const clockOf = (hhmm: string) => {

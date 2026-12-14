@@ -11,11 +11,17 @@ import { fakeTiming } from "../../test/fakeTiming";
 
 const shot = jest.mocked(captureRef);
 
+// Stands in for the switch's live copy: shows which look it's drawn in.
+function OnTop() {
+  return <Text testID="on-top">{useTheme().background}</Text>;
+}
+
 function Probe() {
   const { setDark } = useThemeMode();
   return (
     <>
       <Text testID="bg">{useTheme().background}</Text>
+      <Pressable testID="go-dark-top" onPress={() => setDark(true, { x: 10, y: 10 }, <OnTop />)} />
       <Pressable testID="go-dark" onPress={() => setDark(true, { x: 10, y: 10 })} />
       <Pressable testID="go-light" onPress={() => setDark(false, { x: 10, y: 10 })} />
     </>
@@ -100,6 +106,36 @@ describe("the day/night reveal", () => {
     noOverlay();
     expect(shot).toHaveBeenCalledTimes(2);
     expect(phoneStore.writeSetting).toHaveBeenCalledWith("elaag-dev-theme", "dark");
+  });
+
+  it("draws the switch's live copy above both pictures, old look then new, and drops it when done", async () => {
+    shot.mockResolvedValueOnce("file:///old.png").mockResolvedValueOnce("file:///new.png");
+    await render(<ThemeProvider><Probe /></ThemeProvider>);
+    expect(screen.queryByTestId("on-top")).toBeNull();
+    await fireEvent.press(screen.getByTestId("go-dark-top"));
+    await tick(0);
+    // Drawn after (so above) the old picture, still in the old look.
+    const order = screen.getAllByTestId(/^theme-reveal-old$|^on-top$/).map((n) => n.props.testID);
+    expect(order).toEqual(["theme-reveal-old", "on-top"]);
+    expect(screen.getByTestId("on-top")).toHaveTextContent(LIGHT);
+    await fireEvent(screen.getByTestId("theme-reveal-old"), "load");
+    await tick(50);
+    // Once the circle is growing, it wears the new look, still above the new picture.
+    expect(screen.getAllByTestId(/^theme-reveal-new$|^on-top$/).map((n) => n.props.testID)).toEqual(["theme-reveal-new", "on-top"]);
+    expect(screen.getByTestId("on-top")).toHaveTextContent(DARK);
+    await tick(700);
+    noOverlay();
+    expect(screen.queryByTestId("on-top")).toBeNull();
+  });
+
+  it("no live copy when the first picture fails", async () => {
+    shot.mockRejectedValueOnce(new Error("no picture"));
+    await render(<ThemeProvider><Probe /></ThemeProvider>);
+    await fireEvent.press(screen.getByTestId("go-dark-top"));
+    await tick(0);
+    expect(screen.queryByTestId("on-top")).toBeNull();
+    await tick(700);
+    expect(screen.queryByTestId("on-top")).toBeNull();
   });
 
   it("falls back to the dip when the first picture fails", async () => {

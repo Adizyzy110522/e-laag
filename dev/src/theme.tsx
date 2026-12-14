@@ -16,7 +16,9 @@ const FADE_IN_MS = 300;
 const FADE_OUT_MS = 350;
 
 type Choice = "light" | "dark" | null; // null: follow the phone
-type Reveal = { from: string; to: string | null; origin: Point };
+// One reveal: the two pictures, where the circle starts, the look it's leaving, and whatever must
+// stay live above the pictures while it runs (the switch's own copy).
+type Reveal = { from: string; to: string | null; origin: Point; fromDark: boolean; onTop?: ReactNode };
 
 // The saved day/night choice, or null when there isn't a sensible one.
 function savedChoice(): Choice {
@@ -32,7 +34,7 @@ function savedChoice(): Choice {
 const nextFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
 const ThemeContext = createContext<Theme>(lightTheme);
-type Mode = { dark: boolean; setDark(dark: boolean, origin?: Point): void; toggle(origin?: Point): void };
+type Mode = { dark: boolean; setDark(dark: boolean, origin?: Point, onTop?: ReactNode): void; toggle(origin?: Point, onTop?: ReactNode): void };
 const ModeContext = createContext<Mode>({ dark: false, setDark: () => {}, toggle: () => {} });
 
 // How long to wait for the old picture to say it's on screen before changing colours anyway.
@@ -67,6 +69,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const busy = useRef(false);
   const alive = useRef(true);
   const covered = useRef<(() => void) | null>(null);
+  // The last tap's origin and live copy, for a reveal that follows on after a quick second tap.
+  const lastOrigin = useRef<Point | undefined>(undefined);
+  const lastOnTop = useRef<ReactNode>(undefined);
   useEffect(() => {
     alive.current = true; // set again after Fast Refresh or StrictMode runs the cleanup
     return () => {
@@ -112,7 +117,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // One reveal towards whatever the switch points at now. When it ends, if the switch has moved
   // again in the meantime, another one follows.
   const run = useCallback(
-    async (origin?: Point) => {
+    async (origin?: Point, onTop?: ReactNode) => {
       busy.current = true;
       const { width } = Dimensions.get("window");
       const from = origin ?? { x: width - 40, y: 60 }; // the top-right corner, where the switch lives
@@ -133,7 +138,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           clearTimeout(timer);
           ready();
         };
-        setReveal({ from: before, to: null, origin: from });
+        setReveal({ from: before, to: null, origin: from, fromDark: shownDark.current, onTop });
       });
       covered.current = null;
       if (!alive.current) return void (busy.current = false);
@@ -160,7 +165,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const finish = useCallback(() => {
     busy.current = false;
-    if (alive.current && wantDark.current !== shownDark.current) void run();
+    if (alive.current && wantDark.current !== shownDark.current) void run(lastOrigin.current, lastOnTop.current);
   }, [run]);
 
   const onRevealDone = useCallback(() => {
@@ -170,17 +175,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [finish]);
 
   const setDark = useCallback(
-    (dark: boolean, origin?: Point) => {
+    (dark: boolean, origin?: Point, onTop?: ReactNode) => {
       wantDark.current = dark;
+      lastOrigin.current = origin;
+      lastOnTop.current = onTop;
       setTarget(dark ? "dark" : "light");
       writeSetting(KEY, dark ? "dark" : "light");
-      if (!busy.current) void run(origin);
+      if (!busy.current) void run(origin, onTop);
     },
     [run],
   );
 
   // Flips from where the switch points right now, so two quick taps count as two.
-  const toggle = useCallback((origin?: Point) => setDark(!wantDark.current, origin), [setDark]);
+  const toggle = useCallback((origin?: Point, onTop?: ReactNode) => setDark(!wantDark.current, origin, onTop), [setDark]);
 
   const mode = useMemo(() => ({ dark: isDark(target), setDark, toggle }), [target, phoneDark, setDark, toggle]); // eslint-disable-line react-hooks/exhaustive-deps
   const theme = isDark(shown) ? darkTheme : lightTheme;
@@ -200,6 +207,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           </View>
           {reveal ? (
             <ThemeReveal from={reveal.from} to={reveal.to} origin={reveal.origin} width={size.width} height={size.height} onCovered={() => covered.current?.()} onDone={onRevealDone} />
+          ) : null}
+          {reveal?.onTop ? (
+            // Stays live above both pictures, so the switch never shows a frozen copy of itself. It
+            // wears the old look until the circle starts, which covers the switch first.
+            <ThemeContext.Provider value={reveal.to ? theme : reveal.fromDark ? darkTheme : lightTheme}>
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                {reveal.onTop}
+              </View>
+            </ThemeContext.Provider>
           ) : null}
           {fading ? (
             <Animated.View

@@ -25,16 +25,27 @@ export function capture(ref: RefObject<ViewHandle | null>, timeoutMs = 1000): Pr
   });
 }
 
-// Where a view's middle is on screen, or nothing if it can't be measured. Waits at most 100 ms,
-// because a phone that never answers must not leave the switch dead.
-export function measureCentre(ref: RefObject<ViewHandle | null>, timeoutMs = 100): Promise<Point | undefined> {
+export type Rect = { x: number; y: number; width: number; height: number };
+
+// Where a view sits on screen, or nothing if it can't be measured. Waits at most 100 ms, because a
+// phone that never answers must not leave the switch dead.
+export function measureRect(ref: RefObject<ViewHandle | null>, timeoutMs = 100): Promise<Rect | undefined> {
   return new Promise((resolve) => {
     const v = ref.current;
     if (!v) return resolve(undefined);
     const timer = setTimeout(() => resolve(undefined), timeoutMs);
-    v.measureInWindow((x: number, y: number, w: number, h: number) => {
+    v.measureInWindow((x: number, y: number, width: number, height: number) => {
       clearTimeout(timer);
-      resolve(w > 0 && h > 0 ? { x: x + w / 2, y: y + h / 2 } : undefined);
+      resolve(width > 0 && height > 0 ? { x, y, width, height } : undefined);
     });
   });
+}
+
+// The middle of a box.
+export const centreOf = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+// Where a view's middle is on screen, or nothing if it can't be measured.
+export async function measureCentre(ref: RefObject<ViewHandle | null>, timeoutMs = 100): Promise<Point | undefined> {
+  const r = await measureRect(ref, timeoutMs);
+  return r ? centreOf(r) : undefined;
 }

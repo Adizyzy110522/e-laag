@@ -1,15 +1,17 @@
-import { useCallback, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { Animated, Pressable, ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Event } from "../../../shared/events";
 import { ApiError } from "../../src/api";
+import { BannerTicker } from "../../src/components/BannerTicker";
+import { EventTabs, type EventTab } from "../../src/components/EventTabs";
 import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { Button, ErrorText } from "../../src/components/ui";
 import { groupEvents, rangeText, todayISO } from "../../src/eventDates";
 import { useSession } from "../../src/session";
 import { useTowns } from "../../src/useTowns";
-import { spacing, type, useTheme } from "../../src/theme";
+import { motion, spacing, type, useTheme } from "../../src/theme";
 
 
 // One event in the list: tap it to edit.
@@ -35,7 +37,29 @@ function EventRow({ event, townName }: { event: Event; townName: string }) {
   );
 }
 
-// Every event, split into what's on now, what's coming up and what has ended.
+type Group = Exclude<EventTab, "all">;
+
+// The groups in the order All lists them, with their divider labels and empty-tab wording.
+const GROUPS: { key: Group; label: string; empty: string }[] = [
+  { key: "upcoming", label: "Coming up", empty: "No upcoming events." },
+  { key: "now", label: "Ongoing", empty: "No ongoing events." },
+  { key: "ended", label: "Ended", empty: "No ended events." },
+];
+
+// A group's divider in the All tab: its label over a hairline.
+function Divider({ group, label }: { group: Group; label: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ marginTop: spacing.sm }}>
+      <Text testID={`group-${group}`} style={[type.label, { color: t.textSecondary }]}>
+        {label}
+      </Text>
+      <View testID={`divider-${group}`} style={{ height: 1, backgroundColor: t.hairline, marginTop: spacing.sm }} />
+    </View>
+  );
+}
+
+// Every event, under tabs: All (grouped, with dividers), Coming up, Ongoing and Ended.
 export default function EventsList() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -43,6 +67,18 @@ export default function EventsList() {
   const { nameOf } = useTowns();
   const [events, setEvents] = useState<Event[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<EventTab>("all");
+  const [dragging, setDragging] = useState(false); // the "On E-Laag now" card holds still meanwhile
+  const shown = useRef(new Animated.Value(1)).current;
+
+  // The list fades in each time the tab changes. It's hidden before the new tab draws, so the new
+  // rows never show for a frame ahead of the fade.
+  const pick = (next: EventTab) => {
+    if (next === tab) return;
+    shown.setValue(0);
+    setTab(next);
+    Animated.timing(shown, { toValue: 1, duration: motion.fast, easing: motion.ease, useNativeDriver: true }).start();
+  };
 
   const load = useCallback(async () => {
     setError(null);
@@ -62,16 +98,26 @@ export default function EventsList() {
   );
 
   const groups = events ? groupEvents(events, todayISO()) : null;
-  const sections: { key: keyof NonNullable<typeof groups>; label: string }[] = [
-    { key: "now", label: "On now" },
-    { key: "upcoming", label: "Coming up" },
-    { key: "ended", label: "Ended" },
-  ];
+  const counts = {
+    all: events?.length ?? 0,
+    upcoming: groups?.upcoming.length ?? 0,
+    now: groups?.now.length ?? 0,
+    ended: groups?.ended.length ?? 0,
+  };
+  const rows = (list: Event[]) => list.map((e) => <EventRow key={e.id} event={e} townName={nameOf(e.areaId)} />);
+  const one = tab === "all" ? null : GROUPS.find((g) => g.key === tab)!;
 
   return (
     <View style={{ flex: 1, backgroundColor: t.background }}>
-      <ScreenHeader label="E-laag: Dev" title="Events" />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: insets.bottom + spacing.xl }}>
+      <ScreenHeader
+        label="E-laag: Dev"
+        title="Events"
+        right={events ? <BannerTicker events={events} nameOf={nameOf} paused={dragging} /> : null}
+      />
+      <ScrollView
+        onScrollBeginDrag={() => setDragging(true)}
+        onScrollEndDrag={() => setDragging(false)}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: insets.bottom + spacing.xl }}>
         <View style={{ marginBottom: spacing.lg }}>
           <Button testID="add-event" label="Add event" onPress={() => router.push("/event/new")} />
         </View>
@@ -81,23 +127,34 @@ export default function EventsList() {
             <Button testID="retry" kind="outline" label="Retry" onPress={load} />
           </View>
         ) : null}
-        {events && events.length === 0 && !error ? (
-          <Text style={[type.body, { color: t.textSecondary }]}>No events yet.</Text>
+        {/* Kept after a failed reload too: the last list is still there to look through. */}
+        {events ? (
+          <View style={{ marginBottom: spacing.lg }}>
+            <EventTabs value={tab} counts={counts} onChange={pick} />
+          </View>
         ) : null}
-        {groups
-          ? sections.map(({ key, label }) =>
-              groups[key].length === 0 ? null : (
-                <View key={key} style={{ marginBottom: spacing.lg }}>
-                  <Text testID={`group-${key}`} style={[type.label, { color: t.textSecondary }]}>
-                    {label}
-                  </Text>
-                  {groups[key].map((e) => (
-                    <EventRow key={e.id} event={e} townName={nameOf(e.areaId)} />
-                  ))}
-                </View>
-              ),
+        <Animated.View style={{ opacity: shown }}>
+          {events && events.length === 0 && !error && tab === "all" ? (
+            <Text style={[type.body, { color: t.textSecondary }]}>No events yet.</Text>
+          ) : null}
+          {groups && !one
+            ? GROUPS.map(({ key, label }) =>
+                groups[key].length === 0 ? null : (
+                  <View key={key} style={{ marginBottom: spacing.lg }}>
+                    <Divider group={key} label={label} />
+                    {rows(groups[key])}
+                  </View>
+                ),
+              )
+            : null}
+          {groups && one ? (
+            groups[one.key].length === 0 ? (
+              <Text style={[type.body, { color: t.textSecondary }]}>{one.empty}</Text>
+            ) : (
+              rows(groups[one.key])
             )
-          : null}
+          ) : null}
+        </Animated.View>
       </ScrollView>
     </View>
   );
