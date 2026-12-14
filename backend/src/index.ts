@@ -256,6 +256,7 @@ route("POST", "/v1/places", async (req, env) => {
     bumpIfChanged(env.DB),
     selectVersion(env.DB),
   ]);
+  await announceVersion(env, versionOf(v));
   return json({ version: versionOf(v), place: { id, ...place } }, 201);
 });
 
@@ -287,6 +288,7 @@ route("PUT", "/v1/places/:id", async (req, env, { id }) => {
   const origin = new URL(req.url).origin;
   const kept = new Set(ownPhotoKeys(place.images, origin));
   await forgetPhotos(env, ownPhotoKeys(before, origin).filter((k) => !kept.has(k)));
+  await announceVersion(env, versionOf(v));
   return json({ version: versionOf(v), place: { id, ...place } });
 });
 
@@ -302,6 +304,7 @@ route("DELETE", "/v1/places/:id", async (req, env, { id }) => {
   ]);
   if (deleted.meta.changes !== 1) return json({ error: "not_found" }, 404);
   await forgetPhotos(env, ownPhotoKeys(before, new URL(req.url).origin));
+  await announceVersion(env, versionOf(v));
   return json({ version: versionOf(v) });
 });
 
@@ -349,6 +352,7 @@ route("POST", "/v1/events", async (req, env) => {
     bumpIfChanged(env.DB),
     selectVersion(env.DB),
   ]);
+  await announceVersion(env, versionOf(v));
   return json({ version: versionOf(v), event: { id, ...event } }, 201);
 });
 
@@ -374,6 +378,7 @@ route("PUT", "/v1/events/:id", async (req, env, { id }) => {
   const origin = new URL(req.url).origin;
   const kept = new Set(ownPhotoKeys(photosOfEvent(event), origin));
   await forgetPhotos(env, ownPhotoKeys(before, origin).filter((k) => !kept.has(k)));
+  await announceVersion(env, versionOf(v));
   return json({ version: versionOf(v), event: { id, ...event } });
 });
 
@@ -388,6 +393,7 @@ route("DELETE", "/v1/events/:id", async (req, env, { id }) => {
   ]);
   if (deleted.meta.changes !== 1) return json({ error: "not_found" }, 404);
   await forgetPhotos(env, ownPhotoKeys(before, new URL(req.url).origin));
+  await announceVersion(env, versionOf(v));
   return json({ version: versionOf(v) });
 });
 
@@ -509,7 +515,9 @@ route("PUT", "/v1/towns", async (req, env) => {
   const origin = new URL(req.url).origin;
   const kept = new Set(ownPhotoKeys(photosOfTowns(towns), origin));
   await forgetPhotos(env, ownPhotoKeys(photosOfTowns(old.results), origin).filter((k) => !kept.has(k)));
-  return json({ version: versionOf(results[results.length - 1]), towns });
+  const version = versionOf(results[results.length - 1]);
+  await announceVersion(env, version);
+  return json({ version, towns });
 });
 
 // --- Inquiries ---
@@ -685,12 +693,24 @@ route("PUT", "/v1/presence", async (req, env) => {
 // There's one live line for everyone.
 const presenceLine = (env: Env) => env.PRESENCE.get(env.PRESENCE.idFromName("dev"));
 
+// Tells every open E-Laag the content just changed, so it can fetch it right away. If that
+// fails, the save still stands, and phones catch up at their next check.
+async function announceVersion(env: Env, version: number): Promise<void> {
+  try {
+    await presenceLine(env).announce(version);
+  } catch (err) {
+    console.error(err);
+  }
+}
+
 // Opens a live line: E-Laag holds this while Home or Report is on show, and hears each flip of
 // Dev's switch within about a second.
 route("GET", "/v1/presence/live", async (req, env) => {
   if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "upgrade_required" }, 426);
   const headers = new Headers(req.headers);
-  headers.set("X-Dev-Online", (await readDevOnline(env.DB)) ? "1" : "0");
+  const [online, version] = await Promise.all([readDevOnline(env.DB), readVersion(env.DB)]);
+  headers.set("X-Dev-Online", online ? "1" : "0");
+  headers.set("X-Content-Version", String(version));
   return presenceLine(env).fetch(new Request(req.url, { headers }));
 });
 

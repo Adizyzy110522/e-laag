@@ -2,7 +2,7 @@ import { Text } from "react-native";
 import { AppState } from "react-native";
 import { act, render, screen } from "@testing-library/react-native";
 import { LIVE } from "../liveLine";
-import { PresenceProvider, useDevOnline, useLiveDevStatus, usePresenceNote } from "../presence";
+import { PresenceProvider, useContentVersion, useDevOnline, useLiveDevStatus, usePresenceNote } from "../presence";
 
 // A screen in view: expo-router's focus effect runs like a plain mount effect here.
 jest.mock("expo-router", () => ({
@@ -25,9 +25,13 @@ function line() {
     opens: 0,
     closes: 0,
     say: (_v: boolean) => {},
-    openLine: (onStatus: (v: boolean) => void) => {
+    down: () => {},
+    version: (_v: number) => {},
+    openLine: (onStatus: (v: boolean) => void, onDown: () => void = () => {}, onVersion: (v: number) => void = () => {}) => {
       l.opens++;
       l.say = onStatus;
+      l.down = onDown;
+      l.version = onVersion;
       return () => {
         l.closes++;
       };
@@ -132,4 +136,34 @@ it("a check-in still counts while the line is open but hasn't said anything yet"
   await render(<PresenceProvider openLine={l.openLine}><Screen /><Status /><Note /></PresenceProvider>);
   await act(async () => note(true));
   expect(screen.getByTestId("status").props.children).toBe("true");
+});
+
+it("once the line drops, check-ins count again until it speaks", async () => {
+  const l = line();
+  await render(<PresenceProvider openLine={l.openLine}><Screen /><Status /><Note /></PresenceProvider>);
+  await act(async () => l.say(true));
+  // The network blinks: the line is down and retrying, so it can't hear Dev go offline.
+  await act(async () => l.down());
+  await act(async () => note(false));
+  expect(screen.getByTestId("status").props.children).toBe("false");
+  // Back up: the line's word is the freshest again.
+  await act(async () => l.say(true));
+  await act(async () => note(false));
+  expect(screen.getByTestId("status").props.children).toBe("true");
+});
+
+it("a content version heard on the line reaches every listener", async () => {
+  const l = line();
+  const heard: number[] = [];
+  function Listener() {
+    useContentVersion((v) => heard.push(v));
+    return null;
+  }
+  const view = await render(<PresenceProvider openLine={l.openLine}><Screen /><Listener /><Listener /></PresenceProvider>);
+  await act(async () => l.version(49));
+  expect(heard).toEqual([49, 49]);
+  // A listener that has gone hears nothing more.
+  await view.rerender(<PresenceProvider openLine={l.openLine}><Screen /></PresenceProvider>);
+  await act(async () => l.version(50));
+  expect(heard).toEqual([49, 49]);
 });

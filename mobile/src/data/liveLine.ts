@@ -28,23 +28,36 @@ export type LineDeps = {
 
 const LIVE_URL = `${API_URL.replace(/^http/, "ws")}/v1/presence/live`;
 
-// Reads one message from the line: {"online": true|false}. Anything else ("pong", junk) is ignored.
-function readStatus(data: unknown): boolean | null {
-  if (typeof data !== "string") return null;
+// Reads one message from the line: {"online": true|false}, {"version": n}, or both. Anything
+// else ("pong", junk, a version that isn't a whole number of 0 or more) is ignored.
+function readMessage(data: unknown): { online: boolean | null; version: number | null } {
+  const none = { online: null, version: null };
+  if (typeof data !== "string") return none;
   try {
-    const online = (JSON.parse(data) as { online?: unknown } | null)?.online;
-    return typeof online === "boolean" ? online : null;
+    const m = JSON.parse(data) as { online?: unknown; version?: unknown } | null;
+    const online = typeof m?.online === "boolean" ? m.online : null;
+    const v = m?.version;
+    const version = typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
+    return { online, version };
   } catch {
-    return null;
+    return none;
   }
 }
 
 /**
  * Opens the live line and keeps it open: it passes on each status the backend sends, pings now
  * and then, and after a drop tries again on the slowing waits (or, with no internet at all, waits
- * for the network to come back). Returns a stop function that closes it and cancels everything.
+ * for the network to come back). `onDown` hears each time the line is down and can't hear Dev,
+ * so the status can be checked another way meanwhile. `onVersion` hears the content version the
+ * backend sends when the line opens and after each save in Dev. Returns a stop function that
+ * closes it and cancels everything.
  */
-export function startLine(onStatus: (online: boolean) => void, deps: LineDeps): () => void {
+export function startLine(
+  onStatus: (online: boolean) => void,
+  deps: LineDeps,
+  onDown: () => void = () => {},
+  onVersion: (version: number) => void = () => {},
+): () => void {
   let stopped = false;
   let socket: WebSocketLike | null = null;
   let tries = 0;
@@ -57,18 +70,28 @@ export function startLine(onStatus: (online: boolean) => void, deps: LineDeps): 
     const kind = await deps.getNetwork().catch((): NetworkKind => "none");
     if (stopped) return;
     if (kind === "none") {
-      // No internet: wait for some, rather than spending tries that can't work.
+      // No internet: wait for some, rather than spending tries that can't work. The phone's
+      // network news can go missing after a glitch, so look again every minute as well; that
+      // only asks the phone, so it costs the backend nothing.
+      onDown();
       if (!unwatch) {
         unwatch = deps.watchNetwork((k) => {
           if (k === "none" || !unwatch) return;
           const stopWatching = unwatch;
           unwatch = null;
           stopWatching();
+          clearTimeout(retry);
           void open();
         });
       }
+      clearTimeout(retry);
+      retry = setTimeout(() => void open(), LIVE.backoffMs[LIVE.backoffMs.length - 1]);
       return;
     }
+    // Online: stop waiting for news of it.
+    clearTimeout(retry);
+    unwatch?.();
+    unwatch = null;
     const s = deps.connect(LIVE_URL);
     socket = s;
     // Each line keeps its own timers, so a line that opens late can't leave one running.
@@ -91,8 +114,9 @@ export function startLine(onStatus: (online: boolean) => void, deps: LineDeps): 
     };
     s.onmessage = (e) => {
       if (!current()) return;
-      const online = readStatus(e.data);
+      const { online, version } = readMessage(e.data);
       if (online !== null) onStatus(online);
+      if (version !== null) onVersion(version);
     };
     s.onerror = () => {
       // A close always follows; the retry happens there.
@@ -103,6 +127,7 @@ export function startLine(onStatus: (online: boolean) => void, deps: LineDeps): 
       if (socket !== s) return;
       socket = null;
       if (stopped) return;
+      onDown();
       const wait = LIVE.backoffMs[Math.min(tries, LIVE.backoffMs.length - 1)];
       tries++;
       retry = setTimeout(() => void open(), wait);

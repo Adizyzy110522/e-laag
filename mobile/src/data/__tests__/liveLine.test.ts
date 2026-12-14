@@ -47,7 +47,7 @@ function fakes(kind: NetworkKind = "wifi") {
     net.kind = k;
     [...watchers].forEach((w) => w(k));
   };
-  return { deps, sockets, watchers, setNetwork };
+  return { deps, sockets, watchers, setNetwork, net };
 }
 
 // Lets the line's little awaits (the network check) run.
@@ -204,4 +204,74 @@ it("an old line opening late can't leave a ping running", async () => {
   jest.advanceTimersByTime(LIVE.pingMs * 2);
   expect(old.sent).toEqual([]);
   expect(fresh.sent).toEqual([]);
+});
+
+it("says when the line goes down, so the status can be checked another way", async () => {
+  const f = fakes();
+  let downs = 0;
+  startLine(() => {}, f.deps, () => downs++);
+  await settle();
+  f.sockets[0].open();
+  f.sockets[0].drop();
+  expect(downs).toBe(1);
+});
+
+it("says the line is down while it waits for the network", async () => {
+  const f = fakes("none");
+  let downs = 0;
+  startLine(() => {}, f.deps, () => downs++);
+  await settle();
+  expect(downs).toBe(1);
+});
+
+it("doesn't call a line it stopped itself down", async () => {
+  const f = fakes();
+  let downs = 0;
+  const stop = startLine(() => {}, f.deps, () => downs++);
+  await settle();
+  f.sockets[0].open();
+  stop();
+  f.sockets[0].drop();
+  expect(downs).toBe(0);
+});
+
+it("while waiting for the network, looks again every minute in case the news never comes", async () => {
+  const f = fakes("none");
+  startLine(() => {}, f.deps);
+  await settle();
+  // The internet comes back without the phone saying so.
+  f.net.kind = "wifi";
+  await jest.advanceTimersByTimeAsync(LIVE.backoffMs[LIVE.backoffMs.length - 1]);
+  await settle();
+  expect(f.sockets).toHaveLength(1);
+  expect(f.watchers).toHaveLength(0);
+  // The late network news can't open a second line.
+  f.setNetwork("wifi");
+  await settle();
+  expect(f.sockets).toHaveLength(1);
+});
+
+it("passes on each content version it hears", async () => {
+  const f = fakes();
+  const heard: boolean[] = [];
+  const versions: number[] = [];
+  startLine((v) => heard.push(v), f.deps, () => {}, (v) => versions.push(v));
+  await settle();
+  f.sockets[0].open();
+  f.sockets[0].hear('{"online":true,"version":49}');
+  f.sockets[0].hear('{"version":50}');
+  expect(heard).toEqual([true]);
+  expect(versions).toEqual([49, 50]);
+});
+
+it("ignores a version that isn't a whole number of 0 or more", async () => {
+  const f = fakes();
+  const versions: number[] = [];
+  startLine(() => {}, f.deps, () => {}, (v) => versions.push(v));
+  await settle();
+  f.sockets[0].open();
+  f.sockets[0].hear('{"version":"x"}');
+  f.sockets[0].hear('{"version":-1}');
+  f.sockets[0].hear('{"version":1.5}');
+  expect(versions).toEqual([]);
 });

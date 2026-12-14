@@ -2,10 +2,15 @@ import { ORIGINAL_TOWNS } from "../../../../shared/towns";
 import { act, render } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import { PlacesProvider, type PlaceFetchers, type PlaceStore } from "../places";
-import { PresenceProvider, useDevOnline } from "../presence";
+import { PresenceProvider, useDevOnline, useLiveDevStatus } from "../presence";
 import { UpdatesProvider, useUpdates } from "../updates";
 import type { DownloadSettings, NetworkKind } from "../updatesLogic";
 import { places as samples, type Place } from "../mock";
+
+// A screen in view: expo-router's focus effect runs like a plain mount effect here.
+jest.mock("expo-router", () => ({
+  useFocusEffect: (cb: () => void | (() => void)) => require("react").useEffect(cb, []),
+}));
 
 // In-memory phone store for the places.
 const fakeStore = (): PlaceStore => {
@@ -97,6 +102,20 @@ function photos(opts: { fail?: string[]; hold?: boolean } = {}) {
   return p;
 }
 
+// A pretend live line: the test speaks for the backend's content version.
+function liveLine() {
+  const l = { version: (_v: number) => {}, openLine: (_s: unknown, _d: unknown, onVersion: (v: number) => void) => {
+    l.version = onVersion;
+    return () => {};
+  } };
+  return l;
+}
+// A screen in view that keeps the live line open, like Home.
+function LineWanted() {
+  useLiveDevStatus();
+  return null;
+}
+
 let appStateListeners: ((s: string) => void)[] = [];
 let clock = 0;
 
@@ -106,7 +125,9 @@ async function mount({
   ph = photos(),
   settings = { auto: true, network: "wifi" },
   confirm = async () => true,
+  line,
 }: {
+  line?: ReturnType<typeof liveLine>;
   b: ReturnType<typeof backend>;
   n: ReturnType<typeof network>;
   ph?: ReturnType<typeof photos>;
@@ -116,7 +137,8 @@ async function mount({
   const saved: DownloadSettings[] = [];
   const confirmMobile = jest.fn(confirm);
   const view = await render(
-    <PresenceProvider>
+    <PresenceProvider {...(line ? { openLine: line.openLine } : {})}>
+    {line ? <LineWanted /> : null}
     <PlacesProvider store={fakeStore()} fetchers={b.fetchers}>
       <UpdatesProvider
         getNetwork={n.getNetwork}
@@ -527,4 +549,48 @@ describe("Dev's online status from the check-in", () => {
     await flush();
     expect(devOnline).toBe(false);
   });
+});
+
+it("a newer version heard on the live line downloads straight away", async () => {
+  const b = backend(5);
+  const line = liveLine();
+  await mount({ b, n: network("wifi"), line });
+  expect(b.contentCalls).toBe(1);
+  // The owner hides an event in Dev a moment later: no 5-minute wait.
+  b.version = 6;
+  await act(async () => line.version(6));
+  await flush();
+  expect(b.contentCalls).toBe(2);
+});
+
+it("a version on the line that isn't newer asks the backend nothing", async () => {
+  const b = backend(5);
+  const line = liveLine();
+  await mount({ b, n: network("wifi"), line });
+  const calls = b.versionCalls;
+  await act(async () => line.version(5));
+  await act(async () => line.version(4));
+  await flush();
+  expect(b.versionCalls).toBe(calls);
+});
+
+it("a newer version still follows the Downloads settings", async () => {
+  const b = backend(5);
+  const line = liveLine();
+  await mount({ b, n: network("mobile"), line });
+  b.version = 6;
+  await act(async () => line.version(6));
+  await flush();
+  expect(b.contentCalls).toBe(0);
+  expect(u.icon).toBe("available");
+});
+
+it("a version heard after the app has gone does nothing", async () => {
+  const b = backend(5);
+  const line = liveLine();
+  const { unmount } = await mount({ b, n: network("wifi"), line });
+  const calls = b.versionCalls;
+  await act(async () => unmount());
+  await act(async () => line.version(7));
+  expect(b.versionCalls).toBe(calls);
 });

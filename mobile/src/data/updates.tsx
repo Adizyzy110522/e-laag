@@ -16,7 +16,7 @@ import {
   type NetworkRule,
 } from "./updatesLogic";
 import type { Content } from "../services/places";
-import { usePresenceNote } from "./presence";
+import { useContentVersion, usePresenceNote } from "./presence";
 
 // Coming back to the app re-checks the backend only if the last check is at least this old.
 const RECHECK_MS = 5 * 60_000;
@@ -318,6 +318,13 @@ export function UpdatesProvider({
       clearTimeout(doneTimer.current);
     };
   }, [check, watchNetwork, noteKind]);
+
+  // The live line says the owner just saved something in Dev: check now rather than at the next
+  // 5-minute check-in. A version that isn't newer (the line repeats it when it opens) is ignored.
+  // The check follows the Downloads settings like any other.
+  useContentVersion((v) => {
+    if (v > placesRef.current.version) void check(true);
+  });
 
   // When downloading becomes allowed (back on Wi-Fi, back online, or the user changed the
   // settings), start straight away instead of waiting for the next check. Never checked yet:

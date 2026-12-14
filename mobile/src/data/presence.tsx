@@ -11,12 +11,19 @@ type PresenceValue = {
   note(online: boolean | null): void;
   /** A screen that shows the status wants the live line; call the returned function when it leaves. */
   want(): () => void;
+  /** Hears each content version the live line brings; call the returned function to stop. */
+  listen(cb: (version: number) => void): () => void;
 };
 
-const PresenceContext = createContext<PresenceValue>({ devOnline: null, note: () => {}, want: () => () => {} });
+const PresenceContext = createContext<PresenceValue>({
+  devOnline: null,
+  note: () => {},
+  want: () => () => {},
+  listen: () => () => {},
+});
 
-type OpenLine = (onStatus: (online: boolean) => void) => () => void;
-const realOpenLine: OpenLine = (onStatus) => startLine(onStatus, realLineDeps);
+type OpenLine = (onStatus: (online: boolean) => void, onDown: () => void, onVersion: (version: number) => void) => () => void;
+const realOpenLine: OpenLine = (onStatus, onDown, onVersion) => startLine(onStatus, realLineDeps, onDown, onVersion);
 
 /**
  * Holds Dev's status for the whole app. The 5-minute check-in feeds it, and so does the live line,
@@ -33,8 +40,11 @@ export function PresenceProvider({ children, openLine = realOpenLine }: { childr
   openLineRef.current = openLine;
 
   // True once the open line has said something: from then on it's the freshest word, and a
-  // check-in that left before a flip can't overwrite it with an older answer.
+  // check-in that left before a flip can't overwrite it with an older answer. A line that drops
+  // can't hear a flip, so check-ins count again until it's back and has spoken.
   const lineSpoke = useRef(false);
+  // Whoever wants to hear content versions from the line (the Updates layer).
+  const listeners = useRef(new Set<(version: number) => void>());
 
   const close = useCallback(() => {
     clearTimeout(grace.current);
@@ -46,10 +56,16 @@ export function PresenceProvider({ children, openLine = realOpenLine }: { childr
   const openIfWanted = useCallback(() => {
     clearTimeout(grace.current);
     if (stop.current || wanted.current === 0 || !inFront.current) return;
-    stop.current = openLineRef.current((online) => {
-      lineSpoke.current = true;
-      setDevOnline(online);
-    });
+    stop.current = openLineRef.current(
+      (online) => {
+        lineSpoke.current = true;
+        setDevOnline(online);
+      },
+      () => {
+        lineSpoke.current = false;
+      },
+      (version) => listeners.current.forEach((cb) => cb(version)),
+    );
   }, []);
 
   const note = useCallback((online: boolean | null) => {
@@ -85,7 +101,14 @@ export function PresenceProvider({ children, openLine = realOpenLine }: { childr
     };
   }, [openIfWanted, close]);
 
-  const value = useMemo(() => ({ devOnline, note, want }), [devOnline, note, want]);
+  const listen = useCallback((cb: (version: number) => void) => {
+    listeners.current.add(cb);
+    return () => {
+      listeners.current.delete(cb);
+    };
+  }, []);
+
+  const value = useMemo(() => ({ devOnline, note, want, listen }), [devOnline, note, want, listen]);
   return <PresenceContext.Provider value={value}>{children}</PresenceContext.Provider>;
 }
 
@@ -99,4 +122,15 @@ export const usePresenceNote = (): ((online: boolean | null) => void) => useCont
 export function useLiveDevStatus(): void {
   const { want } = useContext(PresenceContext);
   useFocusEffect(useCallback(() => want(), [want]));
+}
+
+/**
+ * Calls `cb` with each content version the live line brings: one when the line opens and one
+ * after each save in Dev. Stops when the component leaves; the latest `cb` is always the one used.
+ */
+export function useContentVersion(cb: (version: number) => void): void {
+  const { listen } = useContext(PresenceContext);
+  const latest = useRef(cb);
+  latest.current = cb;
+  useEffect(() => listen((v) => latest.current(v)), [listen]);
 }

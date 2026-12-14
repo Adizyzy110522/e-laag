@@ -1,4 +1,4 @@
-import { saveAllPhotos } from "../offline";
+import { PHOTO_TIMEOUT_MS, saveAllPhotos } from "../offline";
 import { places as samples, type Place } from "../mock";
 import type { Event } from "../../../../shared/events";
 
@@ -142,4 +142,37 @@ it("says how many photos are left before saving the first", async () => {
     onStart: (t) => totals.push(t),
   });
   expect(totals).toEqual([1]);
+});
+
+describe("a photo that never finishes", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("counts as failed after the time limit, and the rest still save", async () => {
+    const run = saveAllPhotos(
+      [place("a", ["hang", "ok"])],
+      (url) => (url === "hang" ? new Promise<boolean>(() => {}) : Promise.resolve(true)),
+      () => {},
+    );
+    await jest.advanceTimersByTimeAsync(PHOTO_TIMEOUT_MS);
+    await expect(run).resolves.toMatchObject({ saved: 1, failed: 1, failedUrls: ["hang"], stopped: false });
+  });
+
+  it("a saved-check that never answers counts as not saved", async () => {
+    const seen: string[] = [];
+    const run = saveAllPhotos(
+      [place("a", ["x"])],
+      async (url) => {
+        seen.push(url);
+        return true;
+      },
+      () => {},
+      [],
+      [],
+      { isSaved: () => new Promise<boolean>(() => {}) },
+    );
+    await jest.advanceTimersByTimeAsync(PHOTO_TIMEOUT_MS);
+    await expect(run).resolves.toMatchObject({ saved: 1 });
+    expect(seen).toEqual(["x"]);
+  });
 });
